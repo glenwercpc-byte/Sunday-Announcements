@@ -308,20 +308,24 @@
     genSlide(i, force).catch(function (e) { status('⚠ 슬라이드 ' + (i + 1) + ' 음성: ' + (e.message || e), 'err'); });
   }
 
-  var PARALLEL = 3;   // 동시에 만드는 슬라이드 수
+  var PARALLEL = 2;   // 동시에 만드는 슬라이드 수 (무료 등급은 분당 3회 제한이라 2장)
   async function makeAudio(indices, force) {
     var w = state.week;
     var todo = (indices || w.slides.map(function (s) { return s.index; })).filter(function (i) {
       var s = w.slides[i]; return s.narration && !s.missingScript && (force || !s.audio) && !gen[i];
     });
     if (!todo.length) { status(w.slides.some(function (s) { return s.missingScript; }) ? '원고가 없는 슬라이드가 있습니다. 먼저 ① 낭독 원고 만들기를 눌러 주세요.' : '모든 슬라이드 음성이 준비되어 있습니다.', 'ok'); return; }
-    var done = 0, failed = [], next = 0, t0 = Date.now();
+    var done = 0, failed = [], next = 0, t0 = Date.now(), quotaMsg = '', lastErr = '';
     var show = function () { status('음성 만드는 중… ' + done + '/' + todo.length + '장 완료 (동시에 ' + Math.min(PARALLEL, todo.length) + '장씩) · ' + Math.round((Date.now() - t0) / 1000) + '초', null, done / todo.length); };
     var tick = setInterval(show, 1000); show();
     async function worker() {
       while (next < todo.length) {
         var i = todo[next++];
-        try { await genSlide(i, force); } catch (e) { failed.push((i + 1) + '번: ' + (e.message || e)); }
+        try { await genSlide(i, force); } catch (e) {
+          failed.push((i + 1) + '번');
+          if (/하루 요청 수|무료 사용 한도/.test(e.message || '')) { quotaMsg = e.message; next = todo.length; }
+          else lastErr = e.message || String(e);
+        }
         done++; show();
       }
     }
@@ -329,7 +333,8 @@
     for (var k = 0; k < Math.min(PARALLEL, todo.length); k++) workers.push(worker());
     await Promise.all(workers);
     clearInterval(tick);
-    if (failed.length) status('⚠ ' + failed.length + '장 실패 — ' + failed.join(' / ') + ' (해당 슬라이드의 버튼으로 다시 시도하세요)', 'err', 1);
+    if (quotaMsg) status('⚠ ' + quotaMsg + ' (이번에 만든 음성: ' + (done - failed.length) + '장)', 'err', 1);
+    else if (failed.length) status('⚠ ' + failed.join(', ') + ' 슬라이드 실패 — ' + lastErr + ' (해당 슬라이드의 버튼으로 다시 시도하세요)', 'err', 1);
     else status('음성을 ' + todo.length + '개 만들었습니다. ▶ 미리보기로 들어 보세요.', 'ok', 1);
   }
 

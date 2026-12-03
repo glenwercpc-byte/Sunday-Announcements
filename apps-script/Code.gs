@@ -246,15 +246,28 @@ function apiKey_() {
 
 function geminiFetch_(url, body, maxAttempts) {
   maxAttempts = maxAttempts || 3;
-  for (var attempt = 0; attempt < maxAttempts; attempt++) {
+  var minuteRetried = false;
+  for (var attempt = 0; ; attempt++) {
     var res = UrlFetchApp.fetch(url, {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
       headers: { 'x-goog-api-key': apiKey_() }, payload: JSON.stringify(body)
     });
-    var code = res.getResponseCode();
-    if (code === 200) return JSON.parse(res.getContentText());
-    if ((code === 429 || code === 503 || code === 500) && attempt < maxAttempts - 1) { Utilities.sleep(4000 * (attempt + 1)); continue; }
-    var err = new Error('Gemini 오류 ' + code + ': ' + res.getContentText().slice(0, 400));
+    var code = res.getResponseCode(), body = res.getContentText();
+    if (code === 200) return JSON.parse(body);
+    if (code === 429) {
+      var daily = /PerDay|per_day|_requests, limit|RPD/i.test(body) && !/PerMinute/i.test(body);
+      var m = body.match(/"retryDelay"\s*:\s*"(\d+)/);
+      var wait = m ? Number(m[1]) : 0;
+      // 분당 한도: 안내된 시간만큼 기다렸다가 한 번 더
+      if (!daily && wait && wait <= 40 && !minuteRetried) { minuteRetried = true; Utilities.sleep((wait + 1) * 1000); continue; }
+      var qe = new Error(daily || !wait
+        ? 'Gemini 무료 사용 한도(하루 요청 수)를 다 썼습니다. 미국 태평양 시간 자정(시카고 새벽 2시)에 다시 채워집니다. 매주 넉넉히 쓰려면 Google AI Studio에서 결제(유료 등급)를 연결해 주세요.'
+        : 'Gemini 분당 사용 한도에 걸렸습니다. 1분쯤 뒤 다시 눌러 주세요.');
+      qe.code = 429; qe.quota = true;
+      throw qe;
+    }
+    if ((code === 503 || code === 500) && attempt < maxAttempts - 1) { Utilities.sleep(4000 * (attempt + 1)); continue; }
+    var err = new Error('Gemini 오류 ' + code + ': ' + body.slice(0, 400));
     err.code = code;
     throw err;
   }
@@ -377,13 +390,19 @@ function ttsWav_(text, settings) {
     bytes = Utilities.base64Decode(b64);
   } catch (e) {
     if (e.code === 401 || e.code === 403) throw e;
+    var primaryErr = e;
     // 예비: generateContent 방식 TTS (24kHz PCM 반환)
     var fb = settings['예비 음성 모델'] || 'gemini-2.5-flash-preview-tts';
     Logger.log(model + ' 음성 실패(' + (e.code || e.message) + ') → ' + fb + '로 시도');
-    var j2 = geminiFetch_('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(fb) + ':generateContent', {
-      contents: [{ parts: [{ text: (style ? style + ' 읽어 주세요:\n' : '') + text }] }],
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
-    }, 2);
+    var j2;
+    try {
+      j2 = geminiFetch_('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(fb) + ':generateContent', {
+        contents: [{ parts: [{ text: (style ? style + ' 읽어 주세요:\n' : '') + text }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
+      }, 2);
+    } catch (e2) {
+      throw (primaryErr.quota ? primaryErr : e2);   // 한도 문제면 그 안내를 그대로 보여 줌
+    }
     var part = (j2.candidates[0].content.parts || []).filter(function (p) { return p.inlineData; })[0];
     if (!part) throw new Error('예비 음성 모델도 오디오를 돌려주지 않았습니다');
     bytes = Utilities.base64Decode(part.inlineData.data);
@@ -436,7 +455,8 @@ function makeSlideAudio(date, index, force) {
   if (cached && !force) {
     try { cached.fileIds.forEach(function (id) { DriveApp.getFileById(id); }); return cached; } catch (e) { }
   }
-  var parts = s.narration.split(/\n\s*\n/).map(function (t) { return t.trim(); }).filter(String);
+  // 무료 한도를 아끼려고 슬라이드 하나 = 음성 요청 한 번 (광고 사이는 줄바꿈으로 자연스럽게 쉼)
+  var parts = [s.narration.split(/\n\s*\n/).map(function (t) { return t.trim(); }).filter(String).join('\n\n')];
   var folder = getAudioFolder_(), ids = [], total = 0, started = Date.now();
   parts.forEach(function (t, i) {
     if (Date.now() - started > 4.5 * 60 * 1000) throw new Error('Gemini 음성 서버가 너무 느립니다. 몇 분 뒤 이 슬라이드만 다시 만들어 주세요.');
