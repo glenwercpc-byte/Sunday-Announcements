@@ -53,7 +53,7 @@
     el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #voiceSel, #btnVoice, #themeSel').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #themeSel').forEach(function (x) { x.disabled = b; }); }
   async function run(fn) {
     if (state.busy) return;
     setBusy(true);
@@ -367,29 +367,44 @@
   };
   fillThemes();
 
-  // 들어보기: 확인 창 없이, 드롭다운에 선택된 목소리로 짧은 샘플만 재생 (목소리별로 한 번만 생성)
+  // 목소리 들어보기 · 변경 (모달)
   var voiceSamples = {}, sampleAudio = new Audio();
+  function voiceLabel(v) { var f = (CFG.VOICES || []).filter(function (x) { return x[0] === v; })[0]; return v + (f ? ' · ' + f[1] : ''); }
+  function closeVoice() { sampleAudio.pause(); $('#dlgVoice').close(); }
   $('#btnVoice').onclick = function () {
-    var v = $('#voiceSel').value;
-    run(async function () {
+    if (!state.week) return;
+    var cur = state.week.settings.voice;
+    $('#vCurrent').textContent = voiceLabel(cur);
+    $('#voiceSel').value = cur;
+    $('#vMsg').textContent = '고른 목소리로 "안녕하세요, 교회의 사역과 나눔입니다."를 들려 드립니다.';
+    $('#dlgVoice').showModal();
+  };
+  $('#vCancel').onclick = closeVoice;
+  $('#dlgVoice').addEventListener('cancel', function () { sampleAudio.pause(); });
+  $('#vPlay').onclick = async function () {
+    var v = $('#voiceSel').value, btn = $('#vPlay');
+    btn.disabled = true;
+    try {
       if (!voiceSamples[v]) {
-        status(v + ' 목소리 샘플을 만드는 중…');
+        $('#vMsg').textContent = v + ' 목소리 샘플을 만드는 중… (몇 초 걸립니다)';
         var j = await api('voice', { voice: v, text: '안녕하세요, 교회의 사역과 나눔입니다.' });
         voiceSamples[v] = URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(j.data)], { type: 'audio/wav' }));
       }
-      status('');
-      sampleAudio.pause(); sampleAudio.src = voiceSamples[v]; sampleAudio.play();
-    });
+      $('#vMsg').textContent = '▶ ' + voiceLabel(v) + ' 재생 중';
+      sampleAudio.pause(); sampleAudio.src = voiceSamples[v]; await sampleAudio.play();
+    } catch (e) { $('#vMsg').textContent = '⚠ ' + (e.message || e); }
+    finally { btn.disabled = false; }
   };
-  // 드롭다운에서 고를 때만 확인 창: 확인 → 기본 목소리로 저장, 취소 → 들어보기용으로만 선택
-  $('#voiceSel').onchange = function () {
+  $('#vSave').onclick = function () {
     var v = $('#voiceSel').value, cur = state.week.settings.voice;
-    if (v === cur) { status(''); return; }
-    if (!confirm('기본 목소리를 "' + v + '"(으)로 바꿀까요?\n\n확인: 앞으로 이 목소리로 음성을 만듭니다 (이미 만든 음성은 다시 만들어야 함)\n취소: 저장하지 않고 들어보기만 합니다')) {
-      status('"' + v + '"는 들어보기용으로만 선택했습니다. 기본 목소리는 "' + cur + '" 그대로입니다.');
-      return;
-    }
-    run(async function () { await post({ action: 'saveSetting', name: '목소리', value: v }); await loadWeek(true); status('기본 목소리를 "' + v + '"(으)로 바꿨습니다. ② 음성 만들기를 눌러 주세요.', 'ok'); });
+    closeVoice();
+    if (v === cur) return;
+    run(async function () {
+      status('목소리를 바꾸는 중…');
+      await post({ action: 'saveSetting', name: '목소리', value: v });
+      await loadWeek(true);
+      status('기본 목소리를 "' + voiceLabel(v) + '"(으)로 바꿨습니다. ② 음성 만들기를 눌러 새 목소리로 음성을 다시 만들어 주세요.', 'ok');
+    });
   };
 
   /* ---------------- 불러오기 ---------------- */
@@ -397,6 +412,7 @@
     var sel = $('#voiceSel'), list = (CFG.VOICES || []).slice();
     if (cur && !list.some(function (v) { return v[0] === cur; })) list.unshift([cur, '설정값']);
     sel.innerHTML = list.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join('');
+    $('#voiceNow').textContent = voiceLabel(cur);
   }
   async function loadWeek(keepScroll) {
     var y = window.scrollY;

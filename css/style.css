@@ -96,3 +96,9 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(520px, 92vw); bo
 .show-stage .sl { border-radius: 0; }
 .show-ctrl { height: 56px; display: flex; gap: 12px; align-items: center; justify-content: center; color: #ddd; }
 .show-ctrl button { background: #222; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 6px 14px; }
+
+.voice-now { display: flex; align-items: center; gap: 8px; }
+.voice-now button { font-size: 15px; padding: 7px 12px; }
+.voice-now span { font-size: 15px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 150px; }
+.dlg .muted { margin: 0; font-size: 13.5px; color: var(--muted); }
+.dlg select { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
