@@ -262,9 +262,20 @@
     if (!todo.length) { status(w.slides.some(function (s) { return s.missingScript; }) ? '원고가 없는 슬라이드가 있습니다. 먼저 ① 낭독 원고 만들기를 눌러 주세요.' : '모든 슬라이드 음성이 준비되어 있습니다.', 'ok'); return; }
     for (var k = 0; k < todo.length; k++) {
       status('음성 만드는 중… 슬라이드 ' + (todo[k] + 1) + ' (' + (k + 1) + '/' + todo.length + ')', null, k / todo.length);
-      var j = await api('tts', { date: w.date, slide: todo[k], force: force ? '1' : '' });
-      w.slides[todo[k]].audio = j.audio;
       var card = document.getElementById('card' + todo[k]);
+      if (card) {
+        card.classList.add('working');
+        var btn = card.querySelector('.audio-row .mk, .audio-row .redo');
+        if (btn) btn.textContent = '⏳ 음성 만드는 중…';
+      }
+      try {
+        var j = await api('tts', { date: w.date, slide: todo[k], force: force ? '1' : '' });
+      } catch (e) {
+        if (card) { var fresh = renderCard(w.slides[todo[k]]); card.replaceWith(fresh); }
+        throw e;
+      }
+      w.slides[todo[k]].audio = j.audio;
+      card = document.getElementById('card' + todo[k]);
       if (card) card.replaceWith(renderCard(w.slides[todo[k]]));
     }
     status('음성을 ' + todo.length + '개 만들었습니다. ▶ 미리보기로 들어 보세요.', 'ok', 1);
@@ -393,9 +404,15 @@
     btn.disabled = true;
     try {
       if (!voiceSamples[v]) {
-        $('#vMsg').textContent = v + ' 목소리 샘플을 만드는 중… (몇 초 걸립니다)';
-        var j = await api('voice', { voice: v, text: '안녕하세요, 교회의 사역과 나눔입니다.' });
-        voiceSamples[v] = URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(j.data)], { type: 'audio/wav' }));
+        var b64 = null, lsKey = 'ccpcAd.sample.' + v;
+        try { b64 = localStorage.getItem(lsKey); } catch (e) { }
+        if (!b64) {
+          $('#vMsg').textContent = v + ' 목소리 샘플을 만드는 중… (몇 초 걸립니다)';
+          var j = await api('voice', { voice: v, text: '안녕하세요, 교회의 사역과 나눔입니다.' });
+          b64 = j.data;
+          try { localStorage.setItem(lsKey, b64); } catch (e) { } // 이 컴퓨터에 저장 → 다음부터 바로 재생
+        }
+        voiceSamples[v] = URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(b64)], { type: 'audio/wav' }));
       }
       $('#vMsg').textContent = '▶ ' + voiceLabel(v) + ' 재생 중';
       sampleAudio.pause(); sampleAudio.src = voiceSamples[v]; await sampleAudio.play();

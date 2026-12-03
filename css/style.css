@@ -102,3 +102,11 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(520px, 92vw); bo
 .voice-now span { font-size: 15px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 150px; }
 .dlg .muted { margin: 0; font-size: 13.5px; color: var(--muted); }
 .dlg select { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+
+/* 음성 만드는 중인 슬라이드: 빨간 테두리가 천천히 깜빡임 */
+.card.working { border-color: #c0392b; animation: workPulse 1.8s ease-in-out infinite; }
+@keyframes workPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(192, 57, 43, .85); border-color: #c0392b; }
+  50% { box-shadow: 0 0 0 3px rgba(192, 57, 43, .12); border-color: #f1c9c4; }
+}
+.card.working .audio-row button { pointer-events: none; opacity: .7; }
