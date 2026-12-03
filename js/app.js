@@ -30,11 +30,22 @@
   };
 
   /* ---------------- API ---------------- */
+  var LONG = { tts: 1, scripts: 1, voice: 1 };
   async function api(action, params) {
     if (!apiUrl()) throw new Error('먼저 ⚙ 설정에서 Apps Script 웹 앱 주소를 입력하세요.');
     var q = new URLSearchParams(Object.assign({ action: action, key: apiKey() }, params || {}));
-    var res = await fetch(apiUrl() + '?' + q.toString(), { redirect: 'follow' });
-    var j = await res.json();
+    var limit = LONG[action] ? 6 * 60 * 1000 : 90 * 1000;
+    var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, limit);
+    var res, text;
+    try {
+      res = await fetch(apiUrl() + '?' + q.toString(), { redirect: 'follow', signal: ctl.signal });
+      text = await res.text();
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('서버가 ' + Math.round(limit / 60000) + '분 넘게 응답하지 않아 중단했습니다. Gemini 서버가 바쁜 것 같습니다. 잠시 뒤 다시 시도해 주세요.');
+      throw new Error('서버에 연결하지 못했습니다: ' + (e.message || e));
+    } finally { clearTimeout(timer); }
+    var j;
+    try { j = JSON.parse(text); } catch (e) { throw new Error('서버 응답을 읽지 못했습니다 (Apps Script 실행 시간 초과일 수 있습니다). 잠시 뒤 다시 시도해 주세요.'); }
     if (!j.ok) throw new Error(j.error || '알 수 없는 오류');
     return j;
   }
@@ -268,12 +279,16 @@
         var btn = card.querySelector('.audio-row .mk, .audio-row .redo');
         if (btn) btn.textContent = '⏳ 음성 만드는 중…';
       }
+      var t0 = Date.now(), msg = '음성 만드는 중… 슬라이드 ' + (todo[k] + 1) + ' (' + (k + 1) + '/' + todo.length + ')', pct = k / todo.length;
+      var tick = setInterval(function () { status(msg + ' · ' + Math.round((Date.now() - t0) / 1000) + '초째', null, pct); }, 1000);
       try {
         var j = await api('tts', { date: w.date, slide: todo[k], force: force ? '1' : '' });
       } catch (e) {
+        clearInterval(tick);
         if (card) { var fresh = renderCard(w.slides[todo[k]]); card.replaceWith(fresh); }
         throw e;
       }
+      clearInterval(tick);
       w.slides[todo[k]].audio = j.audio;
       card = document.getElementById('card' + todo[k]);
       if (card) card.replaceWith(renderCard(w.slides[todo[k]]));
