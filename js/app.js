@@ -31,17 +31,23 @@
 
   /* ---------------- API ---------------- */
   var LONG = { tts: 1, scripts: 1, voice: 1 };
+  var LIMIT_MS = { audio: 3 * 60 * 1000, image: 3 * 60 * 1000 };
   async function api(action, params) {
     if (!apiUrl()) throw new Error('먼저 ⚙ 설정에서 Apps Script 웹 앱 주소를 입력하세요.');
     var q = new URLSearchParams(Object.assign({ action: action, key: apiKey() }, params || {}));
-    var limit = LONG[action] ? 6 * 60 * 1000 : 90 * 1000;
+    var limit = LONG[action] ? 6 * 60 * 1000 : (LIMIT_MS[action] || 90 * 1000);
     var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, limit);
     var res, text;
     try {
       res = await fetch(apiUrl() + '?' + q.toString(), { redirect: 'follow', signal: ctl.signal });
       text = await res.text();
     } catch (e) {
-      if (e.name === 'AbortError') throw new Error('서버가 ' + Math.round(limit / 60000) + '분 넘게 응답하지 않아 중단했습니다. Gemini 서버가 바쁜 것 같습니다. 잠시 뒤 다시 시도해 주세요.');
+      if (e.name === 'AbortError') {
+        var err = new Error(LONG[action]
+          ? '서버가 ' + Math.round(limit / 60000) + '분 넘게 응답하지 않아 중단했습니다. Gemini 음성/AI 서버가 바쁜 것 같습니다. 잠시 뒤 다시 시도해 주세요.'
+          : 'Apps Script 서버가 ' + Math.round(limit / 60000) + '분 넘게 응답하지 않습니다. 앞서 보낸 음성 만들기 작업이 아직 서버에서 돌고 있으면 그럴 수 있습니다. 몇 분 뒤 다시 눌러 주세요.');
+        err.timeout = true; throw err;
+      }
       throw new Error('서버에 연결하지 못했습니다: ' + (e.message || e));
     } finally { clearTimeout(timer); }
     var j;
@@ -201,8 +207,10 @@
         ar.innerHTML = '<button class="ghost listen">▶ 듣기 (' + Math.round(s.audio.durationMs / 1000) + '초)</button><button class="ghost redo">다시 만들기</button>';
         var lb = ar.querySelector('.listen');
         lb.onclick = function () {
-          lb.disabled = true; lb.textContent = '불러오는 중…';
-          slideAudio(s).then(function (m) {
+          lb.disabled = true;
+          var lt0 = Date.now(), ltick = setInterval(function () { lb.textContent = '불러오는 중… ' + Math.round((Date.now() - lt0) / 1000) + '초'; }, 1000);
+          lb.textContent = '불러오는 중…';
+          slideAudio(s).finally(function () { clearInterval(ltick); }).then(function (m) {
             var au = document.createElement('audio');
             au.controls = true; au.src = m.url;
             lb.replaceWith(au);
@@ -225,7 +233,9 @@
 
   /* ---------------- 음성 합치기 ---------------- */
   async function fetchWav(id) {
-    if (!state.audio[id]) state.audio[id] = api('audio', { id: id }).then(function (j) { return AudioUtils.base64ToBytes(j.data); });
+    if (!state.audio[id]) state.audio[id] = api('audio', { id: id })
+      .catch(function () { return api('audio', { id: id }); })   // 한 번 자동 재시도
+      .then(function (j) { return AudioUtils.base64ToBytes(j.data); });
     try { return await state.audio[id]; } catch (e) { delete state.audio[id]; throw e; }
   }
   /** 슬라이드의 문단별 WAV를 이어 붙여 {samples, rate, durationMs, url} */
