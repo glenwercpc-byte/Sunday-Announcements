@@ -187,13 +187,20 @@
     if (s.narration) {
       var ar = document.createElement('div'); ar.className = 'audio-row';
       if (s.audio) {
-        ar.innerHTML = '<audio controls preload="none"></audio><button class="ghost redo">다시 만들기</button>';
-        var au = ar.querySelector('audio');
-        au.addEventListener('play', function onp() {
-          if (au.dataset.ready) return;
-          au.pause();
-          slideAudio(s).then(function (m) { au.src = m.url; au.dataset.ready = 1; au.play(); }).catch(function (e) { status(e.message, 'err'); });
-        });
+        ar.innerHTML = '<button class="ghost listen">▶ 듣기 (' + Math.round(s.audio.durationMs / 1000) + '초)</button><button class="ghost redo">다시 만들기</button>';
+        var lb = ar.querySelector('.listen');
+        lb.onclick = function () {
+          lb.disabled = true; lb.textContent = '불러오는 중…';
+          slideAudio(s).then(function (m) {
+            var au = document.createElement('audio');
+            au.controls = true; au.src = m.url;
+            lb.replaceWith(au);
+            au.play().catch(function () { });
+          }).catch(function (e) {
+            lb.disabled = false; lb.textContent = '▶ 듣기';
+            status('음성을 불러오지 못했습니다: ' + (e.message || e), 'err');
+          });
+        };
         ar.querySelector('.redo').onclick = function () { run(function () { return makeAudio([s.index], true); }); };
       } else if (!s.missingScript) {
         ar.innerHTML = '<button class="ghost mk">이 슬라이드 음성 만들기</button>';
