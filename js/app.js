@@ -10,6 +10,12 @@
   function apiUrl() { return localStorage.getItem('ccpcAd.url') || CFG.API_URL || ''; }
   function apiKey() { return localStorage.getItem('ccpcAd.key') || ''; }
   function autoAdvance() { return localStorage.getItem('ccpcAd.auto') !== '0'; }
+  function theme() {
+    var list = CFG.THEMES || [{ key: 'sky', name: '하늘·첨탑', color: '185883' }];
+    var k = localStorage.getItem('ccpcAd.theme');
+    return list.filter(function (t) { return t.key === k; })[0] || list[0];
+  }
+  function themeBgUrl(type) { var t = theme(); return t.key === 'sky' ? '' : 'assets/themes/' + t.key + '-' + (type === 'cover' ? 'cover' : type === 'banner' ? 'banner' : 'plain') + '.jpg'; }
 
   function openSettings() {
     $('#cfgUrl').value = apiUrl(); $('#cfgKey').value = apiKey(); $('#cfgAuto').checked = autoAdvance();
@@ -47,7 +53,7 @@
     el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #voiceSel, #btnVoice').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #voiceSel, #btnVoice, #themeSel').forEach(function (x) { x.disabled = b; }); }
   async function run(fn) {
     if (state.busy) return;
     setBusy(true);
@@ -64,11 +70,13 @@
   function renderSlide(s) {
     var d = document.createElement('div');
     d.className = 'sl ' + s.type;
+    if (s.type !== 'photo' && themeBgUrl(s.type)) d.style.backgroundImage = 'url(' + themeBgUrl(s.type) + ')';
+    var tc = '#' + theme().color;
     var h = '';
     var logo = '<img class="logo" src="assets/logo.png" alt="" style="' + pos(B.logo) + '">';
     if (s.type === 'cover') {
-      h = '<div class="box t-cover" style="' + pos({ x: 873514, y: 2451639, w: 10236450, h: 1323439 }) + '">교회의 사역과 나눔</div>' +
-        '<div class="box t-sub" style="' + pos({ x: 873514, y: 3522835, w: 10236450, h: 769441 }) + '">Sharing of Ministry</div>' + logo;
+      h = '<div class="box t-cover" style="' + pos({ x: 873514, y: 2451639, w: 10236450, h: 1323439 }) + ';color:' + tc + '">교회의 사역과 나눔</div>' +
+        '<div class="box t-sub" style="' + pos({ x: 873514, y: 3522835, w: 10236450, h: 769441 }) + ';color:' + tc + '">Sharing of Ministry</div>' + logo;
     } else if (s.type === 'banner') {
       var it = s.items[0] || {};
       var paras = [{ text: '' }].concat(lines(it.body).map(function (l) { return { text: l }; }));
@@ -266,6 +274,14 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
+  var bgCache = {};
+  async function themeBg(type) {
+    var url = themeBgUrl(type);
+    if (!url) return null;
+    if (!bgCache[url]) bgCache[url] = fetch(url).then(function (r) { if (!r.ok) throw new Error('배경 이미지를 찾지 못했습니다: ' + url); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); });
+    return { data: await bgCache[url], ext: 'jpg' };
+  }
+
   async function downloadPptx() {
     var w = state.week, out = [];
     var missing = w.slides.filter(function (s) { return s.narration && !s.audio; }).length;
@@ -273,7 +289,8 @@
     for (var i = 0; i < w.slides.length; i++) {
       var s = w.slides[i];
       status('PPT 만드는 중… 슬라이드 ' + (i + 1) + '/' + w.slides.length, null, i / w.slides.length);
-      var o = { type: s.type, items: s.items, holdMs: w.settings.holdSec * 1000 };
+      var o = { type: s.type, items: s.items, holdMs: w.settings.holdSec * 1000, titleColor: theme().color };
+      if (s.type !== 'photo') { var bg = await themeBg(s.type); if (bg) o.bg = bg; }
       if (s.audio && s.audio.fileIds.length) {
         var m = await slideAudio(s);
         try { var mp3 = AudioUtils.wavToMp3(m.wav, 64); o.audio = { data: mp3.data, ext: 'mp3', durationMs: m.durationMs }; }
@@ -290,7 +307,7 @@
     var tpl = await (await fetch('assets/template.pptx')).arrayBuffer();
     var blob = await PptxBuilder.build(tpl, out, { outputType: 'blob', autoAdvance: autoAdvance(), title: '교회의 사역과 나눔 ' + w.date });
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = '교회의 사역과 나눔_' + w.date + '.pptx';
+    a.href = URL.createObjectURL(blob); a.download = '교회의 사역과 나눔_' + w.date + (theme().key === 'sky' ? '' : '_' + theme().name.replace(/^\d+\.\s*/, '').replace(/[^\w가-힣]+/g, '')) + '.pptx';
     document.body.appendChild(a); a.click(); a.remove();
     status('PPT를 내려받았습니다 (' + (blob.size / 1048576).toFixed(1) + 'MB). PowerPoint에서 슬라이드쇼(F5)를 시작하면 음성이 자동으로 나오고 끝나면 다음 장으로 넘어갑니다.', 'ok', 1);
   }
@@ -347,6 +364,16 @@
       status('');
     });
   };
+  function fillThemes() {
+    var cur = theme().key;
+    $('#themeSel').innerHTML = (CFG.THEMES || []).map(function (t) { return '<option value="' + t.key + '"' + (t.key === cur ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('');
+  }
+  $('#themeSel').onchange = function () {
+    localStorage.setItem('ccpcAd.theme', $('#themeSel').value);
+    renderAll();
+    status('배경을 "' + theme().name + '"(으)로 바꿨습니다. ③ PPT 내려받기에 적용됩니다. (이 컴퓨터에 기억됨)', 'ok');
+  };
+  fillThemes();
   $('#voiceSel').onchange = function () {
     var v = $('#voiceSel').value;
     if (v === state.week.settings.voice) return;

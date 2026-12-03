@@ -2,6 +2,12 @@
 // (비워두면 화면의 ⚙ 설정에서 입력한 주소를 이 브라우저에 저장해 사용)
 window.CCPC_AD_CONFIG = {
   API_URL: 'https://script.google.com/macros/s/AKfycbyzaKgl18-V6U9tr9qToMO30nEWnRdDb-Mhbz59JjEVrRYdYcNVnSpxs-PZDTdC5GlhIw/exec',
+  // 배경 디자인 (assets/themes/<key>-cover|banner|plain.jpg). key가 'sky'면 원래 하늘·첨탑 배경
+  THEMES: [
+    { key: 'sky', name: '1. 하늘·첨탑 (기본)', color: '185883' },
+    { key: 'grace', name: '2. 은혜의 빛', color: '1f3352' },
+    { key: 'navy', name: '3. 모던 네이비', color: '14365d' }
+  ],
   VOICES: [
     ['Sulafat', '따뜻한 여성'], ['Kore', '또렷한 여성'], ['Aoede', '산뜻한 여성'], ['Leda', '젊은 여성'],
     ['Vindemiatrix', '부드러운 여성'], ['Achird', '친근한 남성'], ['Charon', '차분한 남성'],
