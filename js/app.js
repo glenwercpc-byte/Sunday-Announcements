@@ -156,7 +156,7 @@
     w.slides.forEach(function (s) { wrap.appendChild(renderCard(s)); });
   }
   function renderCard(s) {
-    var c = document.createElement('article'); c.className = 'card'; c.id = 'card' + s.index;
+    var c = document.createElement('article'); c.className = 'card' + (gen[s.index] ? ' working' : ''); c.id = 'card' + s.index;
     var left = document.createElement('div'); left.appendChild(renderSlide(s));
     if (s.type === 'photo') {
       var pick = document.createElement('div'); pick.className = 'photo-pick';
@@ -212,10 +212,10 @@
             status('음성을 불러오지 못했습니다: ' + (e.message || e), 'err');
           });
         };
-        ar.querySelector('.redo').onclick = function () { run(function () { return makeAudio([s.index], true); }); };
+        ar.querySelector('.redo').onclick = function () { genOne(s.index, true); };
       } else if (!s.missingScript) {
         ar.innerHTML = '<button class="ghost mk">이 슬라이드 음성 만들기</button>';
-        ar.querySelector('.mk').onclick = function () { run(function () { return makeAudio([s.index], false); }); };
+        ar.querySelector('.mk').onclick = function () { genOne(s.index, false); };
       }
       right.appendChild(ar);
     }
@@ -265,35 +265,62 @@
     status(j.generated ? '원고 ' + j.generated + '개를 새로 만들었습니다. 읽어 보시고 고칠 곳은 고쳐서 저장하세요.' : '비어 있는 원고가 없습니다.', 'ok');
   }
 
+  /* 슬라이드 하나의 음성 만들기 — 여러 장을 동시에 진행할 수 있음 */
+  var gen = {};   // index → 시작 시각
+  var genTick = null;
+  function updateGenButtons() {
+    Object.keys(gen).forEach(function (i) {
+      var card = document.getElementById('card' + i);
+      if (!card) return;
+      card.classList.add('working');
+      var btn = card.querySelector('.audio-row .mk, .audio-row .redo');
+      if (btn) btn.textContent = '⏳ 음성 만드는 중… ' + Math.round((Date.now() - gen[i]) / 1000) + '초';
+    });
+    if (!Object.keys(gen).length && genTick) { clearInterval(genTick); genTick = null; }
+  }
+  async function genSlide(i, force) {
+    if (gen[i]) return;
+    var w = state.week;
+    gen[i] = Date.now();
+    if (!genTick) genTick = setInterval(updateGenButtons, 1000);
+    updateGenButtons();
+    try {
+      var j = await api('tts', { date: w.date, slide: i, force: force ? '1' : '' });
+      if (state.week === w) w.slides[i].audio = j.audio;
+    } finally {
+      delete gen[i];
+      var card = document.getElementById('card' + i);
+      if (card && state.week === w) card.replaceWith(renderCard(w.slides[i]));
+      updateGenButtons();
+    }
+  }
+  function genOne(i, force) {
+    genSlide(i, force).catch(function (e) { status('⚠ 슬라이드 ' + (i + 1) + ' 음성: ' + (e.message || e), 'err'); });
+  }
+
+  var PARALLEL = 3;   // 동시에 만드는 슬라이드 수
   async function makeAudio(indices, force) {
     var w = state.week;
     var todo = (indices || w.slides.map(function (s) { return s.index; })).filter(function (i) {
-      var s = w.slides[i]; return s.narration && !s.missingScript && (force || !s.audio);
+      var s = w.slides[i]; return s.narration && !s.missingScript && (force || !s.audio) && !gen[i];
     });
     if (!todo.length) { status(w.slides.some(function (s) { return s.missingScript; }) ? '원고가 없는 슬라이드가 있습니다. 먼저 ① 낭독 원고 만들기를 눌러 주세요.' : '모든 슬라이드 음성이 준비되어 있습니다.', 'ok'); return; }
-    for (var k = 0; k < todo.length; k++) {
-      status('음성 만드는 중… 슬라이드 ' + (todo[k] + 1) + ' (' + (k + 1) + '/' + todo.length + ')', null, k / todo.length);
-      var card = document.getElementById('card' + todo[k]);
-      if (card) {
-        card.classList.add('working');
-        var btn = card.querySelector('.audio-row .mk, .audio-row .redo');
-        if (btn) btn.textContent = '⏳ 음성 만드는 중…';
+    var done = 0, failed = [], next = 0, t0 = Date.now();
+    var show = function () { status('음성 만드는 중… ' + done + '/' + todo.length + '장 완료 (동시에 ' + Math.min(PARALLEL, todo.length) + '장씩) · ' + Math.round((Date.now() - t0) / 1000) + '초', null, done / todo.length); };
+    var tick = setInterval(show, 1000); show();
+    async function worker() {
+      while (next < todo.length) {
+        var i = todo[next++];
+        try { await genSlide(i, force); } catch (e) { failed.push((i + 1) + '번: ' + (e.message || e)); }
+        done++; show();
       }
-      var t0 = Date.now(), msg = '음성 만드는 중… 슬라이드 ' + (todo[k] + 1) + ' (' + (k + 1) + '/' + todo.length + ')', pct = k / todo.length;
-      var tick = setInterval(function () { status(msg + ' · ' + Math.round((Date.now() - t0) / 1000) + '초째', null, pct); }, 1000);
-      try {
-        var j = await api('tts', { date: w.date, slide: todo[k], force: force ? '1' : '' });
-      } catch (e) {
-        clearInterval(tick);
-        if (card) { var fresh = renderCard(w.slides[todo[k]]); card.replaceWith(fresh); }
-        throw e;
-      }
-      clearInterval(tick);
-      w.slides[todo[k]].audio = j.audio;
-      card = document.getElementById('card' + todo[k]);
-      if (card) card.replaceWith(renderCard(w.slides[todo[k]]));
     }
-    status('음성을 ' + todo.length + '개 만들었습니다. ▶ 미리보기로 들어 보세요.', 'ok', 1);
+    var workers = [];
+    for (var k = 0; k < Math.min(PARALLEL, todo.length); k++) workers.push(worker());
+    await Promise.all(workers);
+    clearInterval(tick);
+    if (failed.length) status('⚠ ' + failed.length + '장 실패 — ' + failed.join(' / ') + ' (해당 슬라이드의 버튼으로 다시 시도하세요)', 'err', 1);
+    else status('음성을 ' + todo.length + '개 만들었습니다. ▶ 미리보기로 들어 보세요.', 'ok', 1);
   }
 
   async function cropJpeg(src, cell) {
