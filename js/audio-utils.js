@@ -2,7 +2,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('lamejs'));
   else root.AudioUtils = factory(root.lamejs);
-})(typeof self !== 'undefined' ? self : this, function (lamejs) {
+})(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (lamejs) {
   'use strict';
 
   /** WAV(PCM 16bit) 파싱 → {sampleRate, channels, samples:Int16Array, durationMs} */

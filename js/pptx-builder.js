@@ -7,7 +7,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('jszip'));
   else root.PptxBuilder = factory(root.JSZip);
-})(typeof self !== 'undefined' ? self : this, function (JSZip) {
+})(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function (JSZip) {
   'use strict';
 
   var SW = 12192000, SH = 6858000;           // 16:9 슬라이드 크기 (EMU)
@@ -89,9 +89,17 @@
       '<p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="' + (anchor || 't') + '"><a:normAutofit/></a:bodyPr><a:lstStyle/>' +
       parasXml + '</p:txBody></p:sp>';
   }
-  function picture(id, name, rid, box) {
+  /** 사진 원본 크기(iw, ih)를 알면 칸 비율에 맞게 가운데를 잘라 보여 줌 (찌그러짐 방지) */
+  function cropRect(iw, ih, box) {
+    if (!iw || !ih) return '';
+    var a = iw / ih, A = box.w / box.h;
+    if (Math.abs(a - A) < 0.01) return '';
+    if (a > A) { var lr = Math.round((1 - A / a) / 2 * 100000); return '<a:srcRect l="' + lr + '" r="' + lr + '"/>'; }
+    var tb = Math.round((1 - a / A) / 2 * 100000); return '<a:srcRect t="' + tb + '" b="' + tb + '"/>';
+  }
+  function picture(id, name, rid, box, crop) {
     return '<p:pic><p:nvPicPr><p:cNvPr id="' + id + '" name="' + esc(name) + '"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>' +
-      '<p:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
+      '<p:blipFill><a:blip r:embed="' + rid + '"/>' + (crop || '') + '<a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
       '<p:spPr><a:xfrm><a:off x="' + Math.round(box.x) + '" y="' + Math.round(box.y) + '"/><a:ext cx="' + Math.round(box.w) + '" cy="' + Math.round(box.h) + '"/></a:xfrm>' +
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
   }
@@ -188,11 +196,16 @@
    * @param {Object} opts { autoAdvance:true, padMs:1200, defaultHoldMs:10000, title }
    * @returns Promise<Uint8Array|Blob>
    */
-  async function build(templateData, slides, opts) {
-    opts = Object.assign({ autoAdvance: true, padMs: 1200, defaultHoldMs: 10000, title: '교회의 사역과 나눔', outputType: 'uint8array' }, opts || {});
-    var zip = await JSZip.loadAsync(templateData);
-    var presXml = await zip.file('ppt/presentation.xml').async('string');
-    var mediaN = 0, sldIds = '', presRels = [];
+  /**
+   * 동기 조립: put(파일이름, 내용)으로 슬라이드/관계/콘텐츠 형식 파일을 써 넣습니다.
+   * 브라우저(JSZip)와 Apps Script(Utilities.zip) 양쪽에서 같은 코드를 씁니다.
+   * @param {Function} put  (name, data:string|Uint8Array)
+   * @param {string} presXml  템플릿의 ppt/presentation.xml
+   */
+  function assemble(put, presXml, slides, opts) {
+    opts = Object.assign({ autoAdvance: true, padMs: 1200, defaultHoldMs: 10000, title: '교회의 사역과 나눔' }, opts || {});
+    var zip = { file: put };
+    var mediaN = 0, sldIds = '', presRels = [], bgSeen = [];
     var exts = {};
 
     for (var i = 0; i < slides.length; i++) {
@@ -206,9 +219,14 @@
         bgXml = '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
       } else {
         var bgFile = s.type === 'banner' ? 'bg-banner.jpg' : 'bg-cover.jpg'; // 원본: 표지·일반 = 하늘+첨탑, 제목형 = 배너
-        if (s.bg && s.bg.data) {           // 테마 배경 (슬라이드별 지정)
-          mediaN++; bgFile = 'bg' + mediaN + '.' + (s.bg.ext || 'jpg'); exts[s.bg.ext || 'jpg'] = 1;
-          zip.file('ppt/media/' + bgFile, s.bg.data);
+        if (s.bg && s.bg.data) {           // 테마 배경 (같은 이미지는 한 번만 넣음)
+          var hit = bgSeen.filter(function (x) { return x.data === s.bg.data; })[0];
+          if (hit) bgFile = hit.file;
+          else {
+            mediaN++; bgFile = 'bg' + mediaN + '.' + (s.bg.ext || 'jpg'); exts[s.bg.ext || 'jpg'] = 1;
+            zip.file('ppt/media/' + bgFile, s.bg.data);
+            bgSeen.push({ data: s.bg.data, file: bgFile });
+          }
         }
         var bgRid = addRel(REL + 'image', '../media/' + bgFile);
         bgXml = '<p:bg><p:bgPr><a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="' + bgRid + '"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>';
@@ -225,7 +243,7 @@
           mediaN++; var ext = ph.ext || 'jpg'; exts[ext] = 1;
           var name = 'photo' + mediaN + '.' + ext;
           zip.file('ppt/media/' + name, ph.data);
-          return picture(10 + k, '사진 ' + (k + 1), addRel(REL + 'image', '../media/' + name), cells[k]);
+          return picture(10 + k, '사진 ' + (k + 1), addRel(REL + 'image', '../media/' + name), cells[k], cropRect(ph.w, ph.h, cells[k]));
         }).join('');
         if (!photos.length) shapes = plainShapes(s);
       } else shapes = plainShapes(s);
@@ -291,12 +309,19 @@
     for (var L = 1; L <= 11; L++) ct += '<Override PartName="/ppt/slideLayouts/slideLayout' + L + '.xml" ContentType="' + O + 'presentationml.slideLayout+xml"/>';
     for (var k = 1; k <= slides.length; k++) ct += '<Override PartName="/ppt/slides/slide' + k + '.xml" ContentType="' + O + 'presentationml.slide+xml"/>';
     zip.file('[Content_Types].xml', XML_HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ct + '</Types>');
+  }
 
+  /** 브라우저/Node: JSZip으로 템플릿을 열고 assemble 후 .pptx 생성 */
+  async function build(templateData, slides, opts) {
+    opts = Object.assign({ outputType: 'uint8array' }, opts || {});
+    var zip = await JSZip.loadAsync(templateData);
+    var presXml = await zip.file('ppt/presentation.xml').async('string');
+    assemble(function (name, data) { zip.file(name, data); }, presXml, slides, opts);
     // 폴더 항목 없이 파일만 담은 새 패키지로 저장 (PowerPoint 호환)
     var pkg = new JSZip(), names = Object.keys(zip.files).filter(function (k) { return !zip.files[k].dir; });
     for (var f = 0; f < names.length; f++) pkg.file(names[f], await zip.files[names[f]].async('uint8array'), { createFolders: false });
     return pkg.generateAsync({ type: opts.outputType, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
   }
 
-  return { build: build, fitSize: fitSize, plainParas: plainParas, photoCells: photoCells, BOX: BOX };
+  return { build: build, assemble: assemble, fitSize: fitSize, plainParas: plainParas, photoCells: photoCells, cropRect: cropRect, BOX: BOX };
 });

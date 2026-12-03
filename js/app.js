@@ -12,7 +12,7 @@
   function autoAdvance() { return localStorage.getItem('ccpcAd.auto') !== '0'; }
   function theme() {
     var list = CFG.THEMES || [{ key: 'sky', name: '하늘·첨탑', color: '185883' }];
-    var k = localStorage.getItem('ccpcAd.theme');
+    var k = localStorage.getItem('ccpcAd.theme') || (state.week && state.week.settings.theme);
     return list.filter(function (t) { return t.key === k; })[0] || list[0];
   }
   function themeBgUrl(type) { var t = theme(); return t.key === 'sky' ? '' : 'assets/themes/' + t.key + '-' + (type === 'cover' ? 'cover' : type === 'banner' ? 'banner' : 'plain') + '.jpg'; }
@@ -436,9 +436,12 @@
     $('#themeSel').innerHTML = (CFG.THEMES || []).map(function (t) { return '<option value="' + t.key + '"' + (t.key === cur ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('');
   }
   $('#themeSel').onchange = function () {
-    localStorage.setItem('ccpcAd.theme', $('#themeSel').value);
+    var v = $('#themeSel').value;
+    localStorage.setItem('ccpcAd.theme', v);
+    if (state.week) state.week.settings.theme = v;
     renderAll();
-    status('배경을 "' + theme().name + '"(으)로 바꿨습니다. ③ PPT 내려받기에 적용됩니다. (이 컴퓨터에 기억됨)', 'ok');
+    status('배경을 "' + theme().name + '"(으)로 바꿨습니다. PPT 내려받기와 매주 자동으로 만드는 PPT에 적용됩니다.', 'ok');
+    post({ action: 'saveSetting', name: '배경', value: v }).catch(function (e) { status('배경을 시트에 저장하지 못했습니다: ' + e.message, 'err'); });
   };
   fillThemes();
 
@@ -500,7 +503,11 @@
     status('불러오는 중…');
     var j = await api('week', { date: $('#dateSel').value });
     state.week = j.week;
+    if (!localStorage.getItem('ccpcAd.theme') && j.week.settings.theme) fillThemes();
     fillVoices(j.week.settings.voice);
+    var ap = $('#autoPpt');
+    if (j.week.ppt) { ap.hidden = false; ap.innerHTML = '📎 Drive에 저장된 음성 PPT (' + esc(j.week.ppt.updated) + ' 저장): <a href="' + esc(j.week.ppt.url) + '" target="_blank" rel="noopener">열기</a>'; }
+    else ap.hidden = true;
     renderAll();
     status(j.week.hasApiKey ? '' : '⚠ Gemini API 키가 아직 없습니다. 구글 시트 메뉴 "📢 광고 도우미 > ② Gemini API 키 등록"을 해 주세요.', j.week.hasApiKey ? null : 'err');
     if (keepScroll) window.scrollTo(0, y);

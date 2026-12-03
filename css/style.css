@@ -37,7 +37,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 80px; }
 .step:hover:not(:disabled) { border-color: var(--brand-2); box-shadow: 0 2px 8px rgba(24,88,131,.08); }
 .step.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .step.primary b, .step.primary small { color: #dcecf7; }
-.all-in-one { text-align: right; margin: 8px 2px 14px; }
+.all-in-one { display: flex; justify-content: flex-end; align-items: center; gap: 16px; flex-wrap: wrap; margin: 8px 2px 14px; }
+.auto-ppt { font-size: 13.5px; color: var(--muted); margin-right: auto; }
+.auto-ppt a { color: var(--brand); font-weight: 600; }
 @media (max-width: 760px) { .steps { grid-template-columns: 1fr 1fr; } }
 
 .status { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--brand-2); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
