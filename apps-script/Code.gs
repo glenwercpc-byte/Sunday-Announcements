@@ -31,7 +31,7 @@ var DEFAULT_SETTINGS = [
   ['예비 음성 모델', 'gemini-2.5-flash-preview-tts', ''],
   ['접근 키', '', '비워두면 누구나 웹 화면에서 사용 가능. 값을 넣으면 웹 화면 설정에 같은 키를 입력해야 함'],
   ['알림 이메일', '', '토요일 자동 준비가 끝나면 알림 받을 이메일 (비우면 안 보냄)'],
-  ['웹 페이지 주소', 'https://glenwercpc-byte.github.io/Sunday-Announcements/', '알림 메일과 메뉴에서 여는 주소'],
+  ['웹 페이지 주소', 'https://glenwercpc-byte.github.io/sunday-announcements/', '알림 메일과 메뉴에서 여는 주소'],
   ['음성 폴더 ID', '', '자동 생성됨'],
 ];
 
