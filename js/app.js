@@ -356,14 +356,6 @@
     history.replaceState(null, '', '?date=' + $('#dateSel').value);
     run(function () { return loadWeek(true); });
   };
-  $('#btnVoice').onclick = function () {
-    run(async function () {
-      status($('#voiceSel').value + ' 목소리를 만드는 중…');
-      var j = await api('voice', { voice: $('#voiceSel').value, text: '안녕하세요. 이번 주 교회의 사역과 나눔을 전해 드리겠습니다. 오늘 점심은 권사회에서 준비해 주셨습니다.' });
-      var a = new Audio(URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(j.data)], { type: 'audio/wav' }))); a.play();
-      status('');
-    });
-  };
   function fillThemes() {
     var cur = theme().key;
     $('#themeSel').innerHTML = (CFG.THEMES || []).map(function (t) { return '<option value="' + t.key + '"' + (t.key === cur ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('');
@@ -374,11 +366,30 @@
     status('배경을 "' + theme().name + '"(으)로 바꿨습니다. ③ PPT 내려받기에 적용됩니다. (이 컴퓨터에 기억됨)', 'ok');
   };
   fillThemes();
-  $('#voiceSel').onchange = function () {
+
+  // 들어보기: 확인 창 없이, 드롭다운에 선택된 목소리로 짧은 샘플만 재생 (목소리별로 한 번만 생성)
+  var voiceSamples = {}, sampleAudio = new Audio();
+  $('#btnVoice').onclick = function () {
     var v = $('#voiceSel').value;
-    if (v === state.week.settings.voice) return;
-    if (!confirm('기본 목소리를 "' + v + '"(으)로 바꿀까요?\n이미 만든 음성은 새 목소리로 다시 만들어야 합니다.')) { $('#voiceSel').value = state.week.settings.voice; return; }
-    run(async function () { await post({ action: 'saveSetting', name: '목소리', value: v }); await loadWeek(true); status('목소리를 바꿨습니다. ② 음성 만들기를 눌러 주세요.', 'ok'); });
+    run(async function () {
+      if (!voiceSamples[v]) {
+        status(v + ' 목소리 샘플을 만드는 중…');
+        var j = await api('voice', { voice: v, text: '안녕하세요, 교회의 사역과 나눔입니다.' });
+        voiceSamples[v] = URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(j.data)], { type: 'audio/wav' }));
+      }
+      status('');
+      sampleAudio.pause(); sampleAudio.src = voiceSamples[v]; sampleAudio.play();
+    });
+  };
+  // 드롭다운에서 고를 때만 확인 창: 확인 → 기본 목소리로 저장, 취소 → 들어보기용으로만 선택
+  $('#voiceSel').onchange = function () {
+    var v = $('#voiceSel').value, cur = state.week.settings.voice;
+    if (v === cur) { status(''); return; }
+    if (!confirm('기본 목소리를 "' + v + '"(으)로 바꿀까요?\n\n확인: 앞으로 이 목소리로 음성을 만듭니다 (이미 만든 음성은 다시 만들어야 함)\n취소: 저장하지 않고 들어보기만 합니다')) {
+      status('"' + v + '"는 들어보기용으로만 선택했습니다. 기본 목소리는 "' + cur + '" 그대로입니다.');
+      return;
+    }
+    run(async function () { await post({ action: 'saveSetting', name: '목소리', value: v }); await loadWeek(true); status('기본 목소리를 "' + v + '"(으)로 바꿨습니다. ② 음성 만들기를 눌러 주세요.', 'ok'); });
   };
 
   /* ---------------- 불러오기 ---------------- */
