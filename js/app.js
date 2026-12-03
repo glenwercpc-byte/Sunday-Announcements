@@ -1,0 +1,393 @@
+/* 주일 광고 도우미 — 화면 로직 */
+(function () {
+  'use strict';
+  var CFG = window.CCPC_AD_CONFIG || {};
+  var SW = 12192000, SH = 6858000;
+  var $ = function (s) { return document.querySelector(s); };
+  var state = { week: null, dates: [], audio: {}, images: {}, merged: {}, localPhotos: {}, busy: false };
+
+  /* ---------------- 설정 ---------------- */
+  function apiUrl() { return localStorage.getItem('ccpcAd.url') || CFG.API_URL || ''; }
+  function apiKey() { return localStorage.getItem('ccpcAd.key') || ''; }
+  function autoAdvance() { return localStorage.getItem('ccpcAd.auto') !== '0'; }
+
+  function openSettings() {
+    $('#cfgUrl').value = apiUrl(); $('#cfgKey').value = apiKey(); $('#cfgAuto').checked = autoAdvance();
+    $('#dlgSettings').showModal();
+  }
+  $('#btnSettings').onclick = openSettings;
+  $('#cfgSave').onclick = function () {
+    localStorage.setItem('ccpcAd.url', $('#cfgUrl').value.trim());
+    localStorage.setItem('ccpcAd.key', $('#cfgKey').value.trim());
+    localStorage.setItem('ccpcAd.auto', $('#cfgAuto').checked ? '1' : '0');
+    setTimeout(init, 50);
+  };
+
+  /* ---------------- API ---------------- */
+  async function api(action, params) {
+    if (!apiUrl()) throw new Error('먼저 ⚙ 설정에서 Apps Script 웹 앱 주소를 입력하세요.');
+    var q = new URLSearchParams(Object.assign({ action: action, key: apiKey() }, params || {}));
+    var res = await fetch(apiUrl() + '?' + q.toString(), { redirect: 'follow' });
+    var j = await res.json();
+    if (!j.ok) throw new Error(j.error || '알 수 없는 오류');
+    return j;
+  }
+  async function post(body) {
+    var res = await fetch(apiUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: apiKey() }, body)) });
+    var j = await res.json();
+    if (!j.ok) throw new Error(j.error || '저장 실패');
+    return j;
+  }
+
+  /* ---------------- 상태 표시 ---------------- */
+  function status(msg, kind, pct) {
+    var el = $('#status');
+    if (!msg) { el.hidden = true; return; }
+    el.hidden = false; el.className = 'status' + (kind ? ' ' + kind : '');
+    el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #voiceSel, #btnVoice').forEach(function (x) { x.disabled = b; }); }
+  async function run(fn) {
+    if (state.busy) return;
+    setBusy(true);
+    try { await fn(); } catch (e) { console.error(e); status('⚠ ' + (e.message || e), 'err'); }
+    finally { setBusy(false); }
+  }
+
+  /* ---------------- 슬라이드 미리보기 ---------------- */
+  var B = PptxBuilder.BOX;
+  function pos(box) { return 'left:' + (box.x / SW * 100) + '%;top:' + (box.y / SH * 100) + '%;width:' + (box.w / SW * 100) + '%;height:' + (box.h / SH * 100) + '%;'; }
+  function cq(pt) { return (pt / 9.6).toFixed(3) + 'cqw'; } // 슬라이드 폭 960pt 기준
+  function lines(t) { return String(t || '').replace(/\r/g, '').split('\n'); }
+
+  function renderSlide(s) {
+    var d = document.createElement('div');
+    d.className = 'sl ' + s.type;
+    var h = '';
+    var logo = '<img class="logo" src="assets/logo.png" alt="" style="' + pos(B.logo) + '">';
+    if (s.type === 'cover') {
+      h = '<div class="box t-cover" style="' + pos({ x: 873514, y: 2451639, w: 10236450, h: 1323439 }) + '">교회의 사역과 나눔</div>' +
+        '<div class="box t-sub" style="' + pos({ x: 873514, y: 3522835, w: 10236450, h: 769441 }) + '">Sharing of Ministry</div>' + logo;
+    } else if (s.type === 'banner') {
+      var it = s.items[0] || {};
+      var paras = [{ text: '' }].concat(lines(it.body).map(function (l) { return { text: l }; }));
+      var sz = PptxBuilder.fitSize(paras, B.bannerBody, 30, 18, 6);
+      var tsz = PptxBuilder.fitSize([{ text: it.title }], B.bannerTitle, 36, 24, 0);
+      h = '<div class="box t-banner" style="' + pos(B.bannerTitle) + 'font-size:' + cq(tsz) + '">' + esc(it.title) + '</div>' +
+        '<div class="box t-body banner" style="' + pos(B.bannerBody) + 'font-size:' + cq(sz) + '">' +
+        paras.map(function (p) { return '<p>' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>' + logo;
+    } else if (s.type === 'photo') {
+      var srcs = photoSources(s);
+      var cells = PptxBuilder.photoCells(srcs.length);
+      if (!srcs.length) h = '<div class="ph-empty">사진 없음 — 시트 "사진 링크"에 Drive 링크를 넣거나 아래에서 사진을 고르세요</div>';
+      srcs.forEach(function (src, k) {
+        h += '<div class="ph" data-src="' + esc(src.key) + '" style="' + pos(cells[k]) + '"></div>';
+      });
+    } else {
+      var pp = PptxBuilder.plainParas(s);
+      var psz = PptxBuilder.fitSize(pp.paras, B.plainBody, 30, 18, 0);
+      var box = pp.centered ? { x: 436132, y: B.plainBody.y, w: 11319735, h: B.plainBody.h } : B.plainBody;
+      h = '<div class="box t-body" style="' + pos(box) + 'font-size:' + cq(psz) + ';text-align:' + (pp.centered ? 'center' : 'left') + '">' +
+        pp.paras.map(function (p) { return '<p class="' + (p.kind === 'heading' || pp.centered ? 'h' : '') + '">' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>';
+    }
+    d.innerHTML = h;
+    if (s.type === 'photo') fillPhotos(d, s);
+    return d;
+  }
+
+  function photoSources(s) {
+    var local = state.localPhotos[s.index];
+    if (local && local.length) return local.map(function (f, i) { return { key: 'local:' + s.index + ':' + i, local: f }; });
+    var ids = (s.items[0] && s.items[0].photos) || [];
+    return ids.map(function (id) { return { key: id, id: id }; });
+  }
+  async function loadImage(src) {
+    if (state.images[src.key]) return state.images[src.key];
+    var p = (async function () {
+      var blob;
+      if (src.local) blob = src.local;
+      else { var j = await api('image', { id: src.id }); blob = new Blob([AudioUtils.base64ToBytes(j.data)], { type: j.mime }); }
+      var url = URL.createObjectURL(blob);
+      var img = new Image(); img.src = url; await img.decode();
+      return { url: url, img: img };
+    })();
+    state.images[src.key] = p;
+    try { return await p; } catch (e) { delete state.images[src.key]; throw e; }
+  }
+  function fillPhotos(el, s) {
+    photoSources(s).forEach(function (src) {
+      loadImage(src).then(function (r) {
+        el.querySelectorAll('[data-src="' + CSS.escape(src.key) + '"]').forEach(function (n) { n.style.backgroundImage = 'url(' + r.url + ')'; });
+      }).catch(function (e) { status('사진을 불러오지 못했습니다: ' + e.message, 'err'); });
+    });
+  }
+
+  /* ---------------- 카드 ---------------- */
+  var TYPE_LABEL = { cover: '표지', banner: '제목형', plain: '일반', photo: '사진' };
+  function renderAll() {
+    var wrap = $('#slides'); wrap.innerHTML = '';
+    var w = state.week;
+    if (!w || !w.slides.length) {
+      $('#empty').hidden = false;
+      $('#empty').innerHTML = '이 주일에 입력된 광고가 없습니다.<br>구글 시트 "광고" 탭에 주일날짜와 광고 문구를 입력한 뒤 ↻ 새로고침을 눌러 주세요.';
+      return;
+    }
+    $('#empty').hidden = true;
+    w.slides.forEach(function (s) { wrap.appendChild(renderCard(s)); });
+  }
+  function renderCard(s) {
+    var c = document.createElement('article'); c.className = 'card'; c.id = 'card' + s.index;
+    var left = document.createElement('div'); left.appendChild(renderSlide(s));
+    if (s.type === 'photo') {
+      var pick = document.createElement('div'); pick.className = 'photo-pick';
+      pick.innerHTML = '<label>이 컴퓨터의 사진으로 바꾸기 (최대 4장): <input type="file" accept="image/*" multiple></label>';
+      pick.querySelector('input').onchange = function (e) {
+        state.localPhotos[s.index] = Array.from(e.target.files).slice(0, 4);
+        var n = renderCard(s); c.replaceWith(n);
+      };
+      left.appendChild(pick);
+    }
+    var right = document.createElement('div');
+    var chips = '<span class="chip">' + (s.index + 1) + '. ' + TYPE_LABEL[s.type] + '</span>';
+    if (s.missingScript) chips += '<span class="chip warn">원고 없음</span>';
+    else if (s.narration && s.audio) chips += '<span class="chip ok">음성 준비됨 · ' + Math.round(s.audio.durationMs / 1000) + '초</span>';
+    else if (s.narration) chips += '<span class="chip warn">음성 필요</span>';
+    else chips += '<span class="chip">음성 없음 · ' + state.week.settings.holdSec + '초 표시</span>';
+    right.innerHTML = '<h3>' + chips + '</h3>';
+
+    if (s.type === 'cover') {
+      right.innerHTML += '<div class="item"><label>표지 인사말 (시트 "설정" 탭에서 수정)</label><div class="fixed-narr">' + esc(s.narration) + '</div></div>';
+    }
+    s.items.forEach(function (it) {
+      var box = document.createElement('div'); box.className = 'item';
+      box.innerHTML = '<label>' + esc(it.title || lines(it.body)[0] || '광고') + ' — 낭독 원고</label>' +
+        '<textarea placeholder="비어 있으면 ① 낭독 원고 만들기를 누르면 AI가 써 줍니다."></textarea>' +
+        '<div class="row"><button class="primary save">원고 저장</button><span class="hint"></span></div>';
+      var ta = box.querySelector('textarea'); ta.value = it.script || '';
+      ta.oninput = function () { box.classList.toggle('dirty', ta.value.trim() !== (it.script || '')); };
+      box.querySelector('.save').onclick = function () {
+        run(async function () {
+          status('원고 저장 중…');
+          await post({ action: 'saveScript', row: it.row, script: ta.value });
+          await loadWeek(true);
+          status('저장했습니다. 이 슬라이드는 "② 음성 만들기"를 다시 눌러 주세요.', 'ok');
+        });
+      };
+      right.appendChild(box);
+    });
+    if (s.narration) {
+      var ar = document.createElement('div'); ar.className = 'audio-row';
+      if (s.audio) {
+        ar.innerHTML = '<audio controls preload="none"></audio><button class="ghost redo">다시 만들기</button>';
+        var au = ar.querySelector('audio');
+        au.addEventListener('play', function onp() {
+          if (au.dataset.ready) return;
+          au.pause();
+          slideAudio(s).then(function (m) { au.src = m.url; au.dataset.ready = 1; au.play(); }).catch(function (e) { status(e.message, 'err'); });
+        });
+        ar.querySelector('.redo').onclick = function () { run(function () { return makeAudio([s.index], true); }); };
+      } else if (!s.missingScript) {
+        ar.innerHTML = '<button class="ghost mk">이 슬라이드 음성 만들기</button>';
+        ar.querySelector('.mk').onclick = function () { run(function () { return makeAudio([s.index], false); }); };
+      }
+      right.appendChild(ar);
+    }
+    c.appendChild(left); c.appendChild(right);
+    return c;
+  }
+
+  /* ---------------- 음성 합치기 ---------------- */
+  async function fetchWav(id) {
+    if (!state.audio[id]) state.audio[id] = api('audio', { id: id }).then(function (j) { return AudioUtils.base64ToBytes(j.data); });
+    try { return await state.audio[id]; } catch (e) { delete state.audio[id]; throw e; }
+  }
+  /** 슬라이드의 문단별 WAV를 이어 붙여 {samples, rate, durationMs, url} */
+  async function slideAudio(s) {
+    var key = s.audio.fileIds.join(',');
+    if (state.merged[key]) return state.merged[key];
+    var parts = [];
+    for (var i = 0; i < s.audio.fileIds.length; i++) parts.push(AudioUtils.parseWav(await fetchWav(s.audio.fileIds[i])));
+    var rate = parts[0].sampleRate, gap = Math.round(rate * (state.week.settings.gapMs || 700) / 1000);
+    var mono = parts.map(function (p) {
+      if (p.channels === 1) return p.samples;
+      var m = new Int16Array(p.samples.length / 2); for (var k = 0; k < m.length; k++) m[k] = (p.samples[2 * k] + p.samples[2 * k + 1]) >> 1; return m;
+    });
+    var total = mono.reduce(function (a, m) { return a + m.length; }, 0) + gap * (mono.length - 1);
+    var out = new Int16Array(total), o = 0;
+    mono.forEach(function (m, i) { if (i) o += gap; out.set(m, o); o += m.length; });
+    var wav = pcmToWav(out, rate);
+    var r = { samples: out, rate: rate, durationMs: Math.round(total / rate * 1000), wav: wav, url: URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })) };
+    state.merged[key] = r;
+    return r;
+  }
+  function pcmToWav(samples, rate) {
+    var buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+    function s(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+    s(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); s(8, 'WAVE'); s(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, samples.length * 2, true);
+    new Int16Array(buf, 44).set(samples);
+    return new Uint8Array(buf);
+  }
+
+  /* ---------------- 단계별 동작 ---------------- */
+  async function makeScripts() {
+    status('AI가 낭독 원고를 쓰고 있습니다… (보통 10~30초)');
+    var j = await api('scripts', { date: state.week.date });
+    state.week = j.week; renderAll();
+    status(j.generated ? '원고 ' + j.generated + '개를 새로 만들었습니다. 읽어 보시고 고칠 곳은 고쳐서 저장하세요.' : '비어 있는 원고가 없습니다.', 'ok');
+  }
+
+  async function makeAudio(indices, force) {
+    var w = state.week;
+    var todo = (indices || w.slides.map(function (s) { return s.index; })).filter(function (i) {
+      var s = w.slides[i]; return s.narration && !s.missingScript && (force || !s.audio);
+    });
+    if (!todo.length) { status(w.slides.some(function (s) { return s.missingScript; }) ? '원고가 없는 슬라이드가 있습니다. 먼저 ① 낭독 원고 만들기를 눌러 주세요.' : '모든 슬라이드 음성이 준비되어 있습니다.', 'ok'); return; }
+    for (var k = 0; k < todo.length; k++) {
+      status('음성 만드는 중… 슬라이드 ' + (todo[k] + 1) + ' (' + (k + 1) + '/' + todo.length + ')', null, k / todo.length);
+      var j = await api('tts', { date: w.date, slide: todo[k], force: force ? '1' : '' });
+      w.slides[todo[k]].audio = j.audio;
+      var card = document.getElementById('card' + todo[k]);
+      if (card) card.replaceWith(renderCard(w.slides[todo[k]]));
+    }
+    status('음성을 ' + todo.length + '개 만들었습니다. ▶ 미리보기로 들어 보세요.', 'ok', 1);
+  }
+
+  async function cropJpeg(src, cell) {
+    var r = await loadImage(src), img = r.img;
+    var aspect = cell.w / cell.h, W = Math.max(960, Math.round(1920 * cell.w / SW)), H = Math.round(W / aspect);
+    var iw = img.naturalWidth, ih = img.naturalHeight, sx = 0, sy = 0, sw = iw, sh = ih;
+    if (iw / ih > aspect) { sw = ih * aspect; sx = (iw - sw) / 2; } else { sh = iw / aspect; sy = (ih - sh) / 2; }
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    var blob = await new Promise(function (res) { cv.toBlob(res, 'image/jpeg', 0.88); });
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  async function downloadPptx() {
+    var w = state.week, out = [];
+    var missing = w.slides.filter(function (s) { return s.narration && !s.audio; }).length;
+    if (missing && !confirm('음성이 없는 슬라이드가 ' + missing + '개 있습니다. 그 슬라이드는 소리 없이 ' + w.settings.holdSec + '초 동안 보입니다. 그래도 PPT를 만들까요?')) return;
+    for (var i = 0; i < w.slides.length; i++) {
+      var s = w.slides[i];
+      status('PPT 만드는 중… 슬라이드 ' + (i + 1) + '/' + w.slides.length, null, i / w.slides.length);
+      var o = { type: s.type, items: s.items, holdMs: w.settings.holdSec * 1000 };
+      if (s.audio && s.audio.fileIds.length) {
+        var m = await slideAudio(s);
+        try { var mp3 = AudioUtils.wavToMp3(m.wav, 64); o.audio = { data: mp3.data, ext: 'mp3', durationMs: m.durationMs }; }
+        catch (e) { console.warn('MP3 변환 실패, WAV로 넣습니다', e); o.audio = { data: m.wav, ext: 'wav', durationMs: m.durationMs }; }
+      }
+      if (s.type === 'photo') {
+        var srcs = photoSources(s), cells = PptxBuilder.photoCells(srcs.length);
+        o.photos = [];
+        for (var k = 0; k < srcs.length; k++) o.photos.push({ data: await cropJpeg(srcs[k], cells[k]), ext: 'jpg' });
+      }
+      out.push(o);
+    }
+    status('파일 묶는 중…', null, 0.97);
+    var tpl = await (await fetch('assets/template.pptx')).arrayBuffer();
+    var blob = await PptxBuilder.build(tpl, out, { outputType: 'blob', autoAdvance: autoAdvance(), title: '교회의 사역과 나눔 ' + w.date });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = '교회의 사역과 나눔_' + w.date + '.pptx';
+    document.body.appendChild(a); a.click(); a.remove();
+    status('PPT를 내려받았습니다 (' + (blob.size / 1048576).toFixed(1) + 'MB). PowerPoint에서 슬라이드쇼(F5)를 시작하면 음성이 자동으로 나오고 끝나면 다음 장으로 넘어갑니다.', 'ok', 1);
+  }
+
+  /* ---------------- 미리보기 슬라이드쇼 ---------------- */
+  var show = { i: 0, audio: new Audio(), timer: null };
+  function showGo(i) {
+    var w = state.week; clearTimeout(show.timer); show.audio.pause();
+    if (i < 0) i = 0;
+    if (i >= w.slides.length) { closeShow(); return; }
+    show.i = i;
+    var s = w.slides[i];
+    var host = $('#showSlide'); host.innerHTML = ''; host.appendChild(renderSlide(s));
+    $('#showInfo').textContent = (i + 1) + ' / ' + w.slides.length;
+    var next = function () { show.timer = setTimeout(function () { showGo(show.i + 1); }, 1200); };
+    if (s.audio && s.audio.fileIds.length) {
+      slideAudio(s).then(function (m) { if (show.i !== i) return; show.audio.src = m.url; show.audio.onended = next; show.audio.play(); });
+    } else show.timer = setTimeout(function () { showGo(show.i + 1); }, w.settings.holdSec * 1000);
+  }
+  function openShow() { $('#show').hidden = false; (document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen().catch(function () { }) : 0); showGo(0); }
+  function closeShow() { clearTimeout(show.timer); show.audio.pause(); $('#show').hidden = true; if (document.fullscreenElement) document.exitFullscreen(); }
+  $('#showPrev').onclick = function () { showGo(show.i - 1); };
+  $('#showNext').onclick = function () { showGo(show.i + 1); };
+  $('#showClose').onclick = closeShow;
+  document.addEventListener('keydown', function (e) {
+    if ($('#show').hidden) return;
+    if (e.key === 'Escape') closeShow();
+    if (e.key === 'ArrowRight' || e.key === ' ') showGo(show.i + 1);
+    if (e.key === 'ArrowLeft') showGo(show.i - 1);
+  });
+
+  /* ---------------- 버튼 ---------------- */
+  $('#btnScripts').onclick = function () { run(makeScripts); };
+  $('#btnAudio').onclick = function () { run(function () { return makeAudio(null, false); }); };
+  $('#btnPptx').onclick = function () { run(downloadPptx); };
+  $('#btnPlay').onclick = function () { if (state.week && state.week.slides.length) openShow(); };
+  $('#btnReload').onclick = function () { run(function () { return loadWeek(true); }); };
+  $('#btnAll').onclick = function () {
+    run(async function () {
+      if (state.week.slides.some(function (s) { return s.missingScript; })) await makeScripts();
+      await makeAudio(null, false);
+      await downloadPptx();
+    });
+  };
+  $('#dateSel').onchange = function () {
+    history.replaceState(null, '', '?date=' + $('#dateSel').value);
+    run(function () { return loadWeek(true); });
+  };
+  $('#btnVoice').onclick = function () {
+    run(async function () {
+      status($('#voiceSel').value + ' 목소리를 만드는 중…');
+      var j = await api('voice', { voice: $('#voiceSel').value, text: '안녕하세요. 이번 주 교회의 사역과 나눔을 전해 드리겠습니다. 오늘 점심은 권사회에서 준비해 주셨습니다.' });
+      var a = new Audio(URL.createObjectURL(new Blob([AudioUtils.base64ToBytes(j.data)], { type: 'audio/wav' }))); a.play();
+      status('');
+    });
+  };
+  $('#voiceSel').onchange = function () {
+    var v = $('#voiceSel').value;
+    if (v === state.week.settings.voice) return;
+    if (!confirm('기본 목소리를 "' + v + '"(으)로 바꿀까요?\n이미 만든 음성은 새 목소리로 다시 만들어야 합니다.')) { $('#voiceSel').value = state.week.settings.voice; return; }
+    run(async function () { await post({ action: 'saveSetting', name: '목소리', value: v }); await loadWeek(true); status('목소리를 바꿨습니다. ② 음성 만들기를 눌러 주세요.', 'ok'); });
+  };
+
+  /* ---------------- 불러오기 ---------------- */
+  function fillVoices(cur) {
+    var sel = $('#voiceSel'), list = (CFG.VOICES || []).slice();
+    if (cur && !list.some(function (v) { return v[0] === cur; })) list.unshift([cur, '설정값']);
+    sel.innerHTML = list.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join('');
+  }
+  async function loadWeek(keepScroll) {
+    var y = window.scrollY;
+    status('불러오는 중…');
+    var j = await api('week', { date: $('#dateSel').value });
+    state.week = j.week;
+    fillVoices(j.week.settings.voice);
+    renderAll();
+    status(j.week.hasApiKey ? '' : '⚠ Gemini API 키가 아직 없습니다. 구글 시트 메뉴 "📢 광고 도우미 > ② Gemini API 키 등록"을 해 주세요.', j.week.hasApiKey ? null : 'err');
+    if (keepScroll) window.scrollTo(0, y);
+  }
+  async function init() {
+    if (!apiUrl()) {
+      $('#empty').hidden = false;
+      $('#empty').innerHTML = '처음 사용하시나요?<br>⚙ 설정에서 Apps Script 웹 앱 주소를 입력해 주세요.';
+      openSettings(); return;
+    }
+    await run(async function () {
+      var d = await api('dates');
+      var want = new URLSearchParams(location.search).get('date');
+      var dates = d.dates.slice();
+      if (dates.indexOf(d.nextSunday) < 0) dates.unshift(d.nextSunday);
+      dates.sort().reverse();
+      $('#dateSel').innerHTML = dates.map(function (x) {
+        return '<option value="' + x + '">' + x.replace(/^(\d+)-(\d+)-(\d+)$/, function (_, a, b, c) { return a + '년 ' + Number(b) + '월 ' + Number(c) + '일'; }) + (x === d.nextSunday ? ' (이번 주일)' : '') + '</option>';
+      }).join('');
+      $('#dateSel').value = want && dates.indexOf(want) >= 0 ? want : d.nextSunday;
+      await loadWeek(false);
+    });
+  }
+  init();
+})();

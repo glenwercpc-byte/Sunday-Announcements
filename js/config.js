@@ -1,0 +1,10 @@
+// Apps Script 웹 앱 주소 — 배포 후 여기에 붙여넣으면 모든 기기에서 따로 설정할 필요가 없습니다.
+// (비워두면 화면의 ⚙ 설정에서 입력한 주소를 이 브라우저에 저장해 사용)
+window.CCPC_AD_CONFIG = {
+  API_URL: 'https://script.google.com/macros/s/AKfycbyzaKgl18-V6U9tr9qToMO30nEWnRdDb-Mhbz59JjEVrRYdYcNVnSpxs-PZDTdC5GlhIw/exec',
+  VOICES: [
+    ['Sulafat', '따뜻한 여성'], ['Kore', '또렷한 여성'], ['Aoede', '산뜻한 여성'], ['Leda', '젊은 여성'],
+    ['Vindemiatrix', '부드러운 여성'], ['Achird', '친근한 남성'], ['Charon', '차분한 남성'],
+    ['Iapetus', '맑은 남성'], ['Sadaltager', '지적인 남성'], ['Gacrux', '중후한 목소리'], ['Puck', '경쾌한 남성']
+  ]
+};
