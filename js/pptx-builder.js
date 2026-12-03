@@ -129,9 +129,9 @@
   function coverShapes(slide, ctx) {
     var t = slide.title || '교회의 사역과 나눔', sub = slide.subtitle || 'Sharing of Ministry';
     return textBox(2, '제목', { x: 873514, y: 2451639, w: 10236450, h: 1323439 },
-        para(t, { align: 'ctr', sz: 80, font: F.coverTitle, color: '185883' }), 'ctr') +
+        para(t, { align: 'ctr', sz: 80, font: F.coverTitle, color: ctx.titleColor }), 'ctr') +
       textBox(3, '부제목', { x: 873514, y: 3522835, w: 10236450, h: 769441 },
-        para(sub, { align: 'ctr', sz: 44, font: F.coverSub, color: '185883' }), 'ctr') +
+        para(sub, { align: 'ctr', sz: 44, font: F.coverSub, color: ctx.titleColor }), 'ctr') +
       picture(4, '교회 로고', ctx.logoRid, BOX.logo);
   }
 
@@ -206,11 +206,15 @@
         bgXml = '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
       } else {
         var bgFile = s.type === 'banner' ? 'bg-banner.jpg' : 'bg-cover.jpg'; // 원본: 표지·일반 = 하늘+첨탑, 제목형 = 배너
+        if (s.bg && s.bg.data) {           // 테마 배경 (슬라이드별 지정)
+          mediaN++; bgFile = 'bg' + mediaN + '.' + (s.bg.ext || 'jpg'); exts[s.bg.ext || 'jpg'] = 1;
+          zip.file('ppt/media/' + bgFile, s.bg.data);
+        }
         var bgRid = addRel(REL + 'image', '../media/' + bgFile);
         bgXml = '<p:bg><p:bgPr><a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="' + bgRid + '"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>';
       }
 
-      var ctx = {};
+      var ctx = { titleColor: s.titleColor || opts.titleColor || '185883' };
       if (isTitleLayout) ctx.logoRid = addRel(REL + 'image', '../media/image3.png');
       var shapes;
       if (s.type === 'cover') shapes = coverShapes(s, ctx);
