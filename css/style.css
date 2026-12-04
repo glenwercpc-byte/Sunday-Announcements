@@ -146,3 +146,13 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(520px, 92vw); bo
 .mail-found li.none { color: var(--muted); justify-content: center; }
 .mail-found li button { font-size: 13px; padding: 4px 10px; }
 .link.small { font-size: 13px; align-self: flex-start; }
+
+/* 저장 중 애니메이션 */
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #cfe3f1; border-top-color: var(--brand-2); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+.mail-list li.pending { background: #f4f9fd; animation: rowPulse 1.4s ease-in-out infinite; }
+.mail-list li.pending .em { color: var(--brand-2); text-align: right; }
+.mail-list li.removing { opacity: .55; text-decoration: line-through; }
+@keyframes rowPulse { 0%, 100% { background: #f4f9fd; } 50% { background: #e3f0f9; } }

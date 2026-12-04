@@ -129,16 +129,21 @@ function sampleRows_() {
   ];
 }
 
+var SETTINGS_MEMO_ = null;   // 한 번 실행하는 동안 설정 탭을 한 번만 읽음 (속도)
 function getSettings_() {
-  var st = SpreadsheetApp.getActive().getSheetByName(SHEET_SETTINGS);
-  var s = {};
-  DEFAULT_SETTINGS.forEach(function (r) { s[r[0]] = r[1]; });
-  if (st && st.getLastRow() > 1) {
-    st.getRange(2, 1, st.getLastRow() - 1, 2).getValues().forEach(function (r) { if (r[0]) s[String(r[0]).trim()] = String(r[1]).trim(); });
+  if (!SETTINGS_MEMO_) {
+    var st = SpreadsheetApp.getActive().getSheetByName(SHEET_SETTINGS);
+    var s = {};
+    DEFAULT_SETTINGS.forEach(function (r) { s[r[0]] = r[1]; });
+    if (st && st.getLastRow() > 1) {
+      st.getRange(2, 1, st.getLastRow() - 1, 2).getValues().forEach(function (r) { if (r[0]) s[String(r[0]).trim()] = String(r[1]).trim(); });
+    }
+    SETTINGS_MEMO_ = s;
   }
-  return s;
+  return Object.assign({}, SETTINGS_MEMO_);
 }
 function setSetting_(name, value) {
+  SETTINGS_MEMO_ = null;
   var st = SpreadsheetApp.getActive().getSheetByName(SHEET_SETTINGS);
   var vals = st.getRange(2, 1, Math.max(1, st.getLastRow() - 1), 1).getValues();
   for (var i = 0; i < vals.length; i++) if (String(vals[i][0]).trim() === name) { st.getRange(i + 2, 2).setValue(value); return; }
@@ -150,7 +155,7 @@ function ensureSettingsRows_() {
   if (!st) return;
   var have = {};
   if (st.getLastRow() > 1) st.getRange(2, 1, st.getLastRow() - 1, 1).getValues().forEach(function (r) { have[String(r[0]).trim()] = 1; });
-  DEFAULT_SETTINGS.forEach(function (r) { if (!have[r[0]]) st.appendRow(r); });
+  DEFAULT_SETTINGS.forEach(function (r) { if (!have[r[0]]) { st.appendRow(r); SETTINGS_MEMO_ = null; } });
 }
 function getPptFolder_() {
   var s = getSettings_(), id = s['PPT 폴더 ID'];
@@ -806,7 +811,11 @@ function getRecipients_() {
     .filter(function (r) { return r.email; });
 }
 /** 이메일을 화면에 보내지 않기 위한 참조값 (접근 키를 섞은 해시) */
-function emailRef_(email) { return hash_(String(email).toLowerCase().trim() + '|' + (getSettings_()['접근 키'] || '')).slice(0, 16); }
+var REF_SALT_ = null;
+function emailRef_(email) {
+  if (REF_SALT_ === null) REF_SALT_ = getSettings_()['접근 키'] || '';
+  return hash_(String(email).toLowerCase().trim() + '|' + REF_SALT_).slice(0, 16);
+}
 /** 화면용 목록: 이름과 참조값만 */
 function publicRecipients_() { return getRecipients_().map(function (r) { return { name: r.name, id: emailRef_(r.email) }; }); }
 /** 교인명부 검색 결과(이름) 또는 직접 입력(이름+이메일)으로 추가 */
@@ -816,14 +825,25 @@ function addRecipient_(b) {
     var m = memberList_().filter(function (x) { return x.email && emailRef_(x.email) === b.ref; })[0];
     if (!m) throw new Error('교인명부에서 이메일을 찾지 못했습니다. 다시 검색해 주세요.');
     email = m.email; name = name || m.name;
-  } else email = String(b.email || '').trim();
+  } else {
+    email = String(b.email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('이메일 주소가 올바르지 않습니다.');
+  }
   if (list.some(function (r) { return r.email.toLowerCase() === email.toLowerCase(); })) throw new Error('"' + name + '"님은 이미 목록에 있습니다.');
-  saveRecipients_(list.concat([{ name: name, email: email }]));
-  return publicRecipients_();
+  recipSheet_().appendRow([name, email]);          // 한 줄만 추가 (빠름)
+  return list.concat([{ name: name, email: email }]).map(function (r) { return { name: r.name, id: emailRef_(r.email) }; });
 }
 function removeRecipient_(id) {
-  saveRecipients_(getRecipients_().filter(function (r) { return emailRef_(r.email) !== id; }));
-  return publicRecipients_();
+  var sh = recipSheet_(), rest = [];
+  if (sh.getLastRow() > 1) {
+    var v = sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues();
+    for (var i = v.length - 1; i >= 0; i--) {
+      var email = String(v[i][1]).trim();
+      if (email && emailRef_(email) === id) sh.deleteRow(i + 2);
+      else if (email) rest.unshift({ name: String(v[i][0]).trim(), id: emailRef_(email) });
+    }
+  }
+  return rest;
 }
 function saveRecipients_(list) {
   var clean = [], seen = {};

@@ -601,23 +601,27 @@
 
   /* ---------------- 발송 이메일 (수신자 관리) ---------------- */
   var mailState = { list: [], confirmSend: false };
+  var SAVING_HTML = '<span class="spin"></span>저장 중<span class="dots"></span>';
   function renderMail() {
-    var ul = $('#mailList');
-    if (!mailState.list.length) { ul.innerHTML = '<li class="empty-row">아직 받는 분이 없습니다. 아래에서 추가해 주세요.</li>'; return; }
+    var ul = $('#mailList'), pend = mailState.pending || [];
+    if (!mailState.list.length && !pend.length) { ul.innerHTML = '<li class="empty-row">아직 받는 분이 없습니다. 아래에서 추가해 주세요.</li>'; return; }
     ul.innerHTML = mailState.list.map(function (r, i) {
-      return '<li><span class="nm">' + esc(r.name || '(이름 없음)') + '</span><span class="em"></span><button type="button" data-i="' + i + '">삭제</button></li>';
-    }).join('');
-    ul.querySelectorAll('button').forEach(function (b) {
+      var removing = mailState.removing === r.id;
+      return '<li class="' + (removing ? 'removing pending' : '') + '"><span class="nm">' + esc(r.name || '(이름 없음)') + '</span><span class="em">' + (removing ? SAVING_HTML : '') + '</span>' +
+        (removing ? '' : '<button type="button" data-i="' + i + '">삭제</button>') + '</li>';
+    }).join('') + pend.map(function (n) { return '<li class="pending"><span class="nm">' + esc(n) + '</span><span class="em">' + SAVING_HTML + '</span></li>'; }).join('');
+    ul.querySelectorAll('button[data-i]').forEach(function (b) {
       b.onclick = function () {
         var r = mailState.list[+b.dataset.i];
-        mailCall({ action: 'removeRecipient', id: r.id }, '"' + r.name + '"님을 삭제했습니다.');
+        mailState.removing = r.id; renderMail();
+        mailCall({ action: 'removeRecipient', id: r.id }, '"' + r.name + '"님을 삭제했습니다.').then(function () { mailState.removing = null; renderMail(); });
       };
     });
   }
-  function mailMsg(t, err) { var m = $('#mailMsg'); m.textContent = t || ''; m.style.color = err ? 'var(--err)' : ''; }
-  function mailBusy(b) { ['#mailAdd', '#mailSendNow', '#mailQuery'].forEach(function (id) { $(id).disabled = b; }); $('#mailList').style.opacity = b ? .6 : 1; }
+  function mailMsg(t, err, html) { var m = $('#mailMsg'); if (html) m.innerHTML = t; else m.textContent = t || ''; m.style.color = err ? 'var(--err)' : ''; }
+  function mailBusy(b) { ['#mailAdd', '#mailSendNow'].forEach(function (id) { $(id).disabled = b; }); }
   async function mailCall(body, okText) {
-    mailBusy(true); mailMsg('저장 중…');
+    mailBusy(true); mailMsg(SAVING_HTML, false, true);
     try { var j = await post(body); mailState.list = j.list; renderMail(); mailMsg(okText); return true; }
     catch (e) { mailMsg('⚠ ' + (e.message || e), true); return false; }
     finally { mailBusy(false); }
@@ -634,7 +638,13 @@
   $('#mailClose').onclick = function () { $('#dlgMail').close(); };
   // 이름으로 교인명부에서 찾기
   var findTimer = null, findSeq = 0;
-  function addRecipient(body, label) { return mailCall(Object.assign({ action: 'addRecipient' }, body), '"' + label + '"님을 추가했습니다.'); }
+  function addRecipient(body, label) {
+    mailState.pending = (mailState.pending || []).concat([label]); renderMail();   // 바로 목록에 보여 주고 저장은 뒤에서
+    return mailCall(Object.assign({ action: 'addRecipient' }, body), '"' + label + '"님을 추가했습니다.').then(function (ok) {
+      mailState.pending = (mailState.pending || []).filter(function (n, i, a) { return i !== a.indexOf(label); });
+      renderMail(); return ok;
+    });
+  }
   $('#mailQuery').addEventListener('input', function () {
     clearTimeout(findTimer);
     var q = $('#mailQuery').value.trim(), ul = $('#mailFound');
@@ -685,7 +695,7 @@
     }
     mailState.confirmSend = false; $('#mailSendNow').textContent = '이번 주 PPT 지금 보내기';
     mailBusy(true);
-    var t0 = Date.now(), tick = setInterval(function () { mailMsg('PPT를 만들어 보내는 중… ' + Math.round((Date.now() - t0) / 1000) + '초'); }, 1000);
+    var t0 = Date.now(), tick = setInterval(function () { mailMsg('<span class="spin"></span>PPT를 만들어 보내는 중<span class="dots"></span> ' + Math.round((Date.now() - t0) / 1000) + '초', false, true); }, 1000);
     try {
       var j = await post({ action: 'sendNow', date: state.week.date });
       mailMsg(j.sent + '명에게 보냈습니다.' + (j.ppt.missingAudio ? ' (음성 없는 슬라이드 ' + j.ppt.missingAudio + '장)' : ''));
