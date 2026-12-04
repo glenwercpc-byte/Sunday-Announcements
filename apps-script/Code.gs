@@ -61,6 +61,7 @@ function onOpen() {
     .addSeparator()
     .addItem('매주 자동 준비 켜기 (설정 탭의 요일·시각)', 'enableWeeklyTrigger')
     .addItem('자동 준비 끄기', 'disableWeeklyTrigger')
+    .addItem('5주 지난 자료 지금 정리', 'menuCleanup')
     .addToUi();
 }
 
@@ -787,7 +788,7 @@ function lookupMembers_(q) {
   return memberList_().filter(function (m) { return norm(m.name).indexOf(q) >= 0; })
     .sort(function (a, b) { return (norm(a.name) === q ? 0 : 1) - (norm(b.name) === q ? 0 : 1) || a.name.localeCompare(b.name); })
     .slice(0, 8)
-    .map(function (m) { return { name: m.name, email: m.email, position: m.position, cellGroup: /^\d{4}-\d{2}-\d{2}T/.test(m.cellGroup) ? '' : m.cellGroup }; });
+    .map(function (m) { return { name: m.name, ref: m.email ? emailRef_(m.email) : '' }; });
 }
 
 /* ============================ 발송 이메일 (수신자) ============================ */
@@ -803,6 +804,26 @@ function getRecipients_() {
   return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues()
     .map(function (r) { return { name: String(r[0]).trim(), email: String(r[1]).trim() }; })
     .filter(function (r) { return r.email; });
+}
+/** 이메일을 화면에 보내지 않기 위한 참조값 (접근 키를 섞은 해시) */
+function emailRef_(email) { return hash_(String(email).toLowerCase().trim() + '|' + (getSettings_()['접근 키'] || '')).slice(0, 16); }
+/** 화면용 목록: 이름과 참조값만 */
+function publicRecipients_() { return getRecipients_().map(function (r) { return { name: r.name, id: emailRef_(r.email) }; }); }
+/** 교인명부 검색 결과(이름) 또는 직접 입력(이름+이메일)으로 추가 */
+function addRecipient_(b) {
+  var list = getRecipients_(), email = '', name = String(b.name || '').trim();
+  if (b.ref) {
+    var m = memberList_().filter(function (x) { return x.email && emailRef_(x.email) === b.ref; })[0];
+    if (!m) throw new Error('교인명부에서 이메일을 찾지 못했습니다. 다시 검색해 주세요.');
+    email = m.email; name = name || m.name;
+  } else email = String(b.email || '').trim();
+  if (list.some(function (r) { return r.email.toLowerCase() === email.toLowerCase(); })) throw new Error('"' + name + '"님은 이미 목록에 있습니다.');
+  saveRecipients_(list.concat([{ name: name, email: email }]));
+  return publicRecipients_();
+}
+function removeRecipient_(id) {
+  saveRecipients_(getRecipients_().filter(function (r) { return emailRef_(r.email) !== id; }));
+  return publicRecipients_();
 }
 function saveRecipients_(list) {
   var clean = [], seen = {};
@@ -863,7 +884,7 @@ function doGet(e) {
       case 'scripts': var n = generateScripts(date, p.force === '1'); return out_({ ok: true, generated: n, week: weekData(date) });
       case 'tts': return out_({ ok: true, audio: makeSlideAudio(date, Number(p.slide), p.force === '1') });
       case 'buildppt': return out_({ ok: true, ppt: buildPptForWeek_(date) });
-      case 'recipients': requirePrivateKey_(); return out_({ ok: true, list: getRecipients_() });
+      case 'recipients': requirePrivateKey_(); return out_({ ok: true, list: publicRecipients_() });
       case 'members': requirePrivateKey_(); return out_({ ok: true, list: lookupMembers_(p.q) });
       case 'audio': return out_({ ok: true, mime: 'audio/wav', data: Utilities.base64Encode(DriveApp.getFileById(p.id).getBlob().getBytes()) });
       case 'image': var img = imageB64_(p.id); return out_({ ok: true, mime: img.mime, data: img.data });
@@ -880,7 +901,8 @@ function doPost(e) {
   try {
     var b = JSON.parse(e.postData.contents || '{}');
     checkKey_(b.key);
-    if (b.action === 'saveRecipients') { requirePrivateKey_(); return out_({ ok: true, list: saveRecipients_(b.list) }); }
+    if (b.action === 'addRecipient') { requirePrivateKey_(); return out_({ ok: true, list: addRecipient_(b) }); }
+    if (b.action === 'removeRecipient') { requirePrivateKey_(); return out_({ ok: true, list: removeRecipient_(b.id) }); }
     if (b.action === 'createVoice') return out_({ ok: true, voice: createVoice_(b.name, b.source, b.consent), list: customVoices_() });
     if (b.action === 'deleteVoice') return out_({ ok: true, list: deleteVoice_(b.id) });
     if (b.action === 'sendNow') {
@@ -1023,21 +1045,47 @@ function autoPrepare() {
     notify_(koDate_(date) + ' 광고 자동 준비 오류', '자동 준비 중 오류가 났습니다:\n' + (e.message || e) + '\n\n웹 화면: ' + page);
     throw e;
   }
-  cleanupOldAudio_(60);
+  cleanupOldData_(5);
 }
 
-/** 오래된 음성 파일 정리 (기본 60일) */
-function cleanupOldAudio_(days) {
-  var au = SpreadsheetApp.getActive().getSheetByName(SHEET_AUDIO);
-  if (!au || au.getLastRow() < 2) return;
-  var limit = new Date(Date.now() - days * 86400000);
-  var vals = au.getRange(2, 1, au.getLastRow() - 1, AUDIO_HEADERS.length).getValues();
-  for (var i = vals.length - 1; i >= 0; i--) {
-    if (vals[i][6] instanceof Date && vals[i][6] < limit) {
-      String(vals[i][3]).split(',').forEach(function (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { } });
-      au.deleteRow(i + 2);
+/**
+ * 오늘 기준 weeks주(기본 5주) 이전 주일의 자료 자동 삭제:
+ * 광고 행, 음성 기록·파일, Drive의 PPT(.pptx/.ppsx). 파일은 Drive 휴지통으로 (30일 내 복구 가능)
+ */
+function cleanupOldData_(weeks) {
+  weeks = weeks || 5;
+  var cutoff = ymd_(new Date(Date.now() - weeks * 7 * 86400000));
+  var ss = SpreadsheetApp.getActive(), removed = { ads: 0, audio: 0, ppt: 0 };
+  var ads = ss.getSheetByName(SHEET_ADS);
+  if (ads && ads.getLastRow() > 1) {
+    var v = ads.getRange(2, 1, ads.getLastRow() - 1, 1).getValues();
+    for (var i = v.length - 1; i >= 0; i--) { var d = toYmd_(v[i][0]); if (d && d < cutoff) { ads.deleteRow(i + 2); removed.ads++; } }
+  }
+  var au = ss.getSheetByName(SHEET_AUDIO);
+  if (au && au.getLastRow() > 1) {
+    var a = au.getRange(2, 1, au.getLastRow() - 1, 4).getValues();
+    for (var k = a.length - 1; k >= 0; k--) {
+      var ad = toYmd_(a[k][1]);
+      if (ad && ad < cutoff) {
+        String(a[k][3]).split(',').forEach(function (id) { if (id) try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { } });
+        au.deleteRow(k + 2); removed.audio++;
+      }
     }
   }
+  var props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  Object.keys(all).forEach(function (key) {
+    var m = key.match(/^(PPT|PPSX|QUOTA_MAIL)_(\d{4}-\d{2}-\d{2})$/);
+    if (m && m[2] < cutoff) {
+      if (m[1] !== 'QUOTA_MAIL') { try { DriveApp.getFileById(all[key]).setTrashed(true); removed.ppt++; } catch (e) { } }
+      props.deleteProperty(key);
+    }
+  });
+  Logger.log('오래된 자료 정리 (' + cutoff + ' 이전): 광고 ' + removed.ads + '줄, 음성 ' + removed.audio + '건, PPT ' + removed.ppt + '개');
+  return removed;
+}
+function menuCleanup() {
+  var r = cleanupOldData_(5);
+  SpreadsheetApp.getActive().toast('5주 지난 자료 정리: 광고 ' + r.ads + '줄, 음성 ' + r.audio + '건, PPT ' + r.ppt + '개', '광고 도우미', 8);
 }
 
 /* ============================ 테스트 ============================ */
