@@ -615,7 +615,7 @@
     });
   }
   function mailMsg(t, err) { var m = $('#mailMsg'); m.textContent = t || ''; m.style.color = err ? 'var(--err)' : ''; }
-  function mailBusy(b) { ['#mailAdd', '#mailSendNow'].forEach(function (id) { $(id).disabled = b; }); $('#mailList').style.opacity = b ? .6 : 1; }
+  function mailBusy(b) { ['#mailAdd', '#mailSendNow', '#mailQuery'].forEach(function (id) { $(id).disabled = b; }); $('#mailList').style.opacity = b ? .6 : 1; }
   async function saveMail(list, okText) {
     mailBusy(true); mailMsg('저장 중…');
     try { var j = await post({ action: 'saveRecipients', list: list }); mailState.list = j.list; renderMail(); mailMsg(okText); }
@@ -625,17 +625,52 @@
   $('#btnMail').onclick = async function () {
     mailState.confirmSend = false; $('#mailSendNow').textContent = '이번 주 PPT 지금 보내기';
     $('#mailList').innerHTML = '<li class="empty-row">불러오는 중…</li>'; mailMsg('');
+    $('#mailQuery').value = ''; $('#mailFound').hidden = true; $('#mailManual').hidden = true;
+    setTimeout(function () { $('#mailQuery').focus(); }, 50);
     $('#dlgMail').showModal();
     try { mailState.list = (await api('recipients')).list; renderMail(); }
     catch (e) { mailMsg('⚠ ' + (e.message || e), true); }
   };
   $('#mailClose').onclick = function () { $('#dlgMail').close(); };
+  // 이름으로 교인명부에서 찾기
+  var findTimer = null, findSeq = 0;
+  function addRecipient(name, email) {
+    if (mailState.list.some(function (r) { return r.email.toLowerCase() === email.toLowerCase(); })) { mailMsg('"' + name + '"님은 이미 목록에 있습니다.', true); return; }
+    saveMail(mailState.list.concat([{ name: name, email: email }]), '"' + (name || email) + '"님을 추가했습니다.');
+  }
+  $('#mailQuery').addEventListener('input', function () {
+    clearTimeout(findTimer);
+    var q = $('#mailQuery').value.trim(), ul = $('#mailFound');
+    if (!q) { ul.hidden = true; return; }
+    findTimer = setTimeout(async function () {
+      var seq = ++findSeq;
+      ul.hidden = false; ul.innerHTML = '<li class="none">교인명부에서 찾는 중…</li>';
+      try {
+        var res = (await api('members', { q: q })).list;
+        if (seq !== findSeq) return;
+        if (!res.length) { ul.innerHTML = '<li class="none">"' + esc(q) + '" — 교인명부에 없습니다. 아래 "직접 입력"을 이용해 주세요.</li>'; return; }
+        ul.innerHTML = res.map(function (m, i) {
+          var meta = [m.position, m.cellGroup].filter(Boolean).join(' · ');
+          var already = m.email && mailState.list.some(function (r) { return r.email.toLowerCase() === m.email.toLowerCase(); });
+          return '<li><span class="nm">' + esc(m.name) + '</span><span class="meta">' + esc(meta) + '</span><span class="em">' + (m.email ? esc(m.email) : '이메일 없음') + '</span>' +
+            (m.email ? '<button type="button" class="' + (already ? 'ghost' : 'primary') + '" data-i="' + i + '"' + (already ? ' disabled' : '') + '>' + (already ? '추가됨' : '추가') + '</button>' : '') + '</li>';
+        }).join('');
+        ul.querySelectorAll('button[data-i]').forEach(function (b) {
+          b.onclick = function () {
+            var m = res[+b.dataset.i], label = m.name + (m.position ? ' ' + m.position : '');
+            addRecipient(label, m.email);
+            $('#mailQuery').value = ''; ul.hidden = true; $('#mailQuery').focus();
+          };
+        });
+      } catch (e) { if (seq === findSeq) ul.innerHTML = '<li class="none">⚠ ' + esc(e.message || e) + '</li>'; }
+    }, 350);
+  });
+  $('#mailManualToggle').onclick = function () { $('#mailManual').hidden = !$('#mailManual').hidden; if (!$('#mailManual').hidden) $('#mailName').focus(); };
   $('#mailAdd').onclick = function () {
     var name = $('#mailName').value.trim(), email = $('#mailEmail').value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { mailMsg('⚠ 이메일 주소를 확인해 주세요.', true); $('#mailEmail').focus(); return; }
-    if (mailState.list.some(function (r) { return r.email.toLowerCase() === email.toLowerCase(); })) { mailMsg('이미 있는 주소입니다.', true); return; }
     $('#mailName').value = ''; $('#mailEmail').value = '';
-    saveMail(mailState.list.concat([{ name: name, email: email }]), '"' + (name || email) + '"님을 추가했습니다.');
+    addRecipient(name, email);
   };
   $('#mailEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#mailAdd').click(); } });
   $('#mailSendNow').onclick = async function () {

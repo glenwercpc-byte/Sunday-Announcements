@@ -6,7 +6,7 @@
 <title>주일 광고 도우미 · 교회의 사역과 나눔</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="css/style.css?v=20261204b">
+<link rel="stylesheet" href="css/style.css?v=20261204c">
 </head>
 <body>
 <header class="top">
@@ -109,8 +109,13 @@
     <h2>발송 이메일</h2>
     <p class="muted">매주 자동으로 만든 음성 PPT를 아래 분들께 보냅니다. 받은 파일(.ppsx)을 PowerPoint로 열면 슬라이드쇼가 바로 시작됩니다.</p>
     <ul id="mailList" class="mail-list"></ul>
-    <div class="mail-add">
-      <input id="mailName" placeholder="이름 (예: 홍길동 장로)" autocomplete="off">
+    <div class="mail-find">
+      <input id="mailQuery" placeholder="이름을 입력하면 교인명부에서 이메일을 찾습니다 (예: 홍길동)" autocomplete="off">
+      <ul id="mailFound" class="mail-found" hidden></ul>
+    </div>
+    <button type="button" class="link small" id="mailManualToggle">명부에 없는 분은 이메일 직접 입력</button>
+    <div class="mail-add" id="mailManual" hidden>
+      <input id="mailName" placeholder="이름" autocomplete="off">
       <input id="mailEmail" type="email" placeholder="이메일 주소" autocomplete="off">
       <button type="button" class="primary" id="mailAdd">추가</button>
     </div>
@@ -131,11 +136,11 @@
   </div>
 </div>
 
-<script src="js/config.js?v=20261204b"></script>
+<script src="js/config.js?v=20261204c"></script>
 <script src="js/vendor/jszip.min.js"></script>
 <script src="js/vendor/lame.min.js"></script>
-<script src="js/pptx-builder.js?v=20261204b"></script>
-<script src="js/audio-utils.js?v=20261204b"></script>
-<script src="js/app.js?v=20261204b"></script>
+<script src="js/pptx-builder.js?v=20261204c"></script>
+<script src="js/audio-utils.js?v=20261204c"></script>
+<script src="js/app.js?v=20261204c"></script>
 </body>
 </html>

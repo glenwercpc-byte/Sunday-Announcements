@@ -35,6 +35,7 @@ var DEFAULT_SETTINGS = [
   ['접근 키', '', '비워두면 누구나 웹 화면에서 사용 가능. 값을 넣으면 웹 화면 설정에 같은 키를 입력해야 함'],
   ['알림 이메일', '', '토요일 자동 준비가 끝나면 알림 받을 이메일 (비우면 안 보냄)'],
   ['웹 페이지 주소', 'https://glenwercpc-byte.github.io/sunday-announcements/', '알림 메일과 메뉴에서 여는 주소'],
+  ['교인명부 주소', '', '발송 이메일에서 이름으로 이메일을 찾을 교인 명부 관리 앱(Apps Script) 주소'],
   ['고정 원고 제목', '점심봉사', '제목에 이 말이 들어간 광고는 AI 원고 대신 아래 고정 원고를 읽습니다 (띄어쓰기 무시)'],
   ['고정 원고', '점심봉사 안내는 주보를 참고해 주시기 바랍니다.', '위 광고에서 항상 읽는 문장'],
   ['배경', 'sky', 'PPT 배경: sky(하늘·첨탑) / grace(은혜의 빛) / navy(모던 네이비). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
@@ -752,6 +753,43 @@ function findPpt_(date) {
   } catch (e) { return null; }
 }
 
+
+/* ============================ 교인명부에서 이메일 찾기 ============================ */
+
+/** 교인 명부 관리 앱에서 명단을 받아 {name, email, position, cellGroup}만 남김 (10분 캐시) */
+function memberList_() {
+  var cache = CacheService.getScriptCache(), hit = cache.get('members_v1');
+  if (hit) return JSON.parse(hit);
+  ensureSettingsRows_();
+  var url = String(getSettings_()['교인명부 주소'] || '').trim();
+  if (!url) throw new Error('시트 "설정" 탭의 "교인명부 주소"에 교인 명부 관리 앱(Apps Script) 주소를 넣어 주세요.');
+  var res = UrlFetchApp.fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), { muteHttpExceptions: true, followRedirects: true });
+  if (res.getResponseCode() !== 200) throw new Error('교인명부를 불러오지 못했습니다 (' + res.getResponseCode() + ')');
+  var data = JSON.parse(res.getContentText());
+  var arr = Array.isArray(data) ? data : null;
+  if (!arr && data && typeof data === 'object') for (var k in data) if (Array.isArray(data[k])) { arr = data[k]; break; }
+  var pick = function (o, keys) { for (var i = 0; i < keys.length; i++) if (o[keys[i]] != null && String(o[keys[i]]).trim()) return String(o[keys[i]]).trim(); return ''; };
+  var list = (arr || []).filter(function (o) { return o && typeof o === 'object'; }).map(function (o) {
+    return {
+      name: pick(o, ['name', '이름', '성명']), email: pick(o, ['email', '이메일', 'Email']),
+      position: pick(o, ['position', '직분']), cellGroup: pick(o, ['cellGroup', '샘터']),
+      left: !!pick(o, ['terminationDate', '종료일', '교적종료일'])
+    };
+  }).filter(function (m) { return m.name && !m.left; });
+  try { cache.put('members_v1', JSON.stringify(list), 600); } catch (e) { }   // 너무 크면 캐시 없이
+  return list;
+}
+/** 이름(일부)으로 교인 찾기 — 띄어쓰기 무시, 정확히 같은 이름이 먼저 */
+function lookupMembers_(q) {
+  var norm = function (x) { return String(x || '').replace(/\s+/g, ''); };
+  q = norm(q);
+  if (q.length < 1) return [];
+  return memberList_().filter(function (m) { return norm(m.name).indexOf(q) >= 0; })
+    .sort(function (a, b) { return (norm(a.name) === q ? 0 : 1) - (norm(b.name) === q ? 0 : 1) || a.name.localeCompare(b.name); })
+    .slice(0, 8)
+    .map(function (m) { return { name: m.name, email: m.email, position: m.position, cellGroup: /^\d{4}-\d{2}-\d{2}T/.test(m.cellGroup) ? '' : m.cellGroup }; });
+}
+
 /* ============================ 발송 이메일 (수신자) ============================ */
 
 function recipSheet_() {
@@ -804,6 +842,11 @@ function sendPptEmails_(date, ppt) {
 /* ============================ 웹 API ============================ */
 
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+/** 개인정보(이메일)를 다루는 기능은 접근 키가 설정되어 있어야만 사용 가능 */
+function requirePrivateKey_() {
+  if (!String(getSettings_()['접근 키'] || '').trim())
+    throw new Error('개인정보 보호를 위해 이 기능은 접근 키가 있어야 쓸 수 있습니다. 시트 "설정" 탭의 "접근 키"에 아무 문구나 넣고, 웹 화면 ⚙ 설정에도 같은 키를 입력해 주세요.');
+}
 function checkKey_(k) {
   var need = getSettings_()['접근 키'];
   if (need && String(k || '') !== need) throw new Error('접근 키가 맞지 않습니다. 웹 화면의 ⚙ 설정에서 접근 키를 입력하세요.');
@@ -820,7 +863,8 @@ function doGet(e) {
       case 'scripts': var n = generateScripts(date, p.force === '1'); return out_({ ok: true, generated: n, week: weekData(date) });
       case 'tts': return out_({ ok: true, audio: makeSlideAudio(date, Number(p.slide), p.force === '1') });
       case 'buildppt': return out_({ ok: true, ppt: buildPptForWeek_(date) });
-      case 'recipients': return out_({ ok: true, list: getRecipients_() });
+      case 'recipients': requirePrivateKey_(); return out_({ ok: true, list: getRecipients_() });
+      case 'members': requirePrivateKey_(); return out_({ ok: true, list: lookupMembers_(p.q) });
       case 'audio': return out_({ ok: true, mime: 'audio/wav', data: Utilities.base64Encode(DriveApp.getFileById(p.id).getBlob().getBytes()) });
       case 'image': var img = imageB64_(p.id); return out_({ ok: true, mime: img.mime, data: img.data });
       case 'voice':
@@ -836,10 +880,11 @@ function doPost(e) {
   try {
     var b = JSON.parse(e.postData.contents || '{}');
     checkKey_(b.key);
-    if (b.action === 'saveRecipients') return out_({ ok: true, list: saveRecipients_(b.list) });
+    if (b.action === 'saveRecipients') { requirePrivateKey_(); return out_({ ok: true, list: saveRecipients_(b.list) }); }
     if (b.action === 'createVoice') return out_({ ok: true, voice: createVoice_(b.name, b.source, b.consent), list: customVoices_() });
     if (b.action === 'deleteVoice') return out_({ ok: true, list: deleteVoice_(b.id) });
     if (b.action === 'sendNow') {
+      requirePrivateKey_();
       var d = b.date || nextSunday_();
       var ppt = buildPptForWeek_(d);
       return out_({ ok: true, sent: sendPptEmails_(d, ppt), ppt: ppt });
