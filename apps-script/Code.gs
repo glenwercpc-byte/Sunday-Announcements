@@ -13,6 +13,9 @@
 var SHEET_ADS = '광고';
 var SHEET_SETTINGS = '설정';
 var SHEET_AUDIO = '음성';
+var SHEET_RECIP = '수신자';
+var SHEET_VOICES = '내 목소리';
+var PPSX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.slideshow';
 var ADS_HEADERS = ['주일날짜', '순서', '형식', '제목', '내용', '사진 링크', '슬라이드 묶음', '참고 메모', '낭독 원고'];
 var COL = { date: 1, order: 2, type: 3, title: 4, body: 5, photos: 6, group: 7, memo: 8, script: 9 };
 var AUDIO_HEADERS = ['키', '주일날짜', '슬라이드', '파일ID', '길이(ms)', '목소리', '생성시각'];
@@ -32,6 +35,8 @@ var DEFAULT_SETTINGS = [
   ['접근 키', '', '비워두면 누구나 웹 화면에서 사용 가능. 값을 넣으면 웹 화면 설정에 같은 키를 입력해야 함'],
   ['알림 이메일', '', '토요일 자동 준비가 끝나면 알림 받을 이메일 (비우면 안 보냄)'],
   ['웹 페이지 주소', 'https://glenwercpc-byte.github.io/sunday-announcements/', '알림 메일과 메뉴에서 여는 주소'],
+  ['고정 원고 제목', '점심봉사', '제목에 이 말이 들어간 광고는 AI 원고 대신 아래 고정 원고를 읽습니다 (띄어쓰기 무시)'],
+  ['고정 원고', '점심봉사 안내는 주보를 참고해 주시기 바랍니다.', '위 광고에서 항상 읽는 문장'],
   ['배경', 'sky', 'PPT 배경: sky(하늘·첨탑) / grace(은혜의 빛) / navy(모던 네이비). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
   ['자동 준비 요일', '토', '자동으로 음성 PPT를 만드는 요일 (일 월 화 수 목 금 토)'],
   ['자동 준비 시각', '15', '자동으로 만드는 시각 (0~23시, 15 = 오후 3시). 바꾼 뒤 메뉴에서 "자동 준비 켜기"를 다시 누르세요.'],
@@ -184,7 +189,8 @@ function readRows_(date) {
   var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_ADS);
   if (!sh || sh.getLastRow() < 2) return [];
   var vals = sh.getRange(2, 1, sh.getLastRow() - 1, ADS_HEADERS.length).getValues();
-  var rows = [];
+  var rows = [], st = getSettings_();
+  var fixKw = String(st['고정 원고 제목'] || '').replace(/\s+/g, ''), fixText = String(st['고정 원고'] || '').trim();
   vals.forEach(function (v, i) {
     if (toYmd_(v[0]) !== date) return;
     if (!String(v[3]).trim() && !String(v[4]).trim() && !String(v[5]).trim()) return;
@@ -194,6 +200,8 @@ function readRows_(date) {
       photos: extractDriveIds_(String(v[5])), group: String(v[6]).trim(), memo: String(v[7]).trim(),
       script: String(v[8]).trim()
     });
+    var r = rows[rows.length - 1];
+    if (fixKw && fixText && r.title.replace(/\s+/g, '').indexOf(fixKw) >= 0) { r.script = fixText; r.fixed = true; }
   });
   rows.sort(function (a, b) { return a.order - b.order || a.row - b.row; });
   return rows;
@@ -301,7 +309,10 @@ function geminiFetch_(url, body, maxAttempts) {
 function generateScripts(date, force) {
   var settings = getSettings_();
   var rows = readRows_(date);
-  var targets = rows.filter(function (r) { return force || !r.script; });
+  // 고정 원고 광고는 시트에도 그 문장을 적어 두고 AI 대상에서 뺌
+  var shA = SpreadsheetApp.getActive().getSheetByName(SHEET_ADS);
+  rows.forEach(function (r) { if (r.fixed && String(shA.getRange(r.row, COL.script).getValues()[0][0]).trim() !== r.script) shA.getRange(r.row, COL.script).setValue(r.script); });
+  var targets = rows.filter(function (r) { return !r.fixed && (force || !r.script); });
   if (!targets.length) return 0;
 
   var lines = rows.map(function (r, i) {
@@ -309,7 +320,7 @@ function generateScripts(date, force) {
       '\n  제목: ' + (r.title || '(없음)') +
       '\n  내용: ' + (r.body || '(없음)').replace(/\n/g, ' / ') +
       (r.memo ? '\n  참고 메모: ' + r.memo : '') +
-      (r.script && !force ? '\n  (이미 원고 있음 — 다시 쓰지 말 것. 앞뒤 연결 참고용: ' + r.script + ')' : '');
+      (r.fixed ? '\n  (고정 원고 — 쓰지 말 것: ' + r.script + ')' : r.script && !force ? '\n  (이미 원고 있음 — 다시 쓰지 말 것. 앞뒤 연결 참고용: ' + r.script + ')' : '');
   }).join('\n');
 
   var d = date.split('-');
@@ -417,13 +428,15 @@ function ttsWav_(text, settings) {
     if (e.code === 401 || e.code === 403) throw e;
     var primaryErr = e;
     // 예비: generateContent 방식 TTS (24kHz PCM 반환)
-    var fb = settings['예비 음성 모델'] || 'gemini-2.5-flash-preview-tts';
+    // 내 목소리(voice_…)는 같은 모델의 generateContent 방식으로, 기본 목소리는 예비 모델로 한 번 더
+    var custom = /^voice/.test(voice);
+    var fb = custom ? model : (settings['예비 음성 모델'] || 'gemini-2.5-flash-preview-tts');
     Logger.log(model + ' 음성 실패(' + (e.code || e.message) + ') → ' + fb + '로 시도');
     var j2;
     try {
       j2 = geminiFetch_('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(fb) + ':generateContent', {
         contents: [{ parts: [{ text: (style ? style + ' 읽어 주세요:\n' : '') + text }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: custom ? { voice: voice } : { prebuiltVoiceConfig: { voiceName: voice } } } }
       }, 2);
     } catch (e2) {
       throw (primaryErr.quota ? primaryErr : e2);   // 한도 문제면 그 안내를 그대로 보여 줌
@@ -504,6 +517,63 @@ function findAudio_(key) {
   return null;
 }
 
+
+/* ============================ 내 목소리 (Gemini 음성 복제) ============================ */
+var CONSENT_KO = '나는 이 음성의 소유자이며 구글이 이 음성을 사용하여 음성 합성 모델을 생성할 것을 허용합니다.';
+
+function voiceSheet_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(SHEET_VOICES);
+  if (!sh) { sh = ss.insertSheet(SHEET_VOICES); sh.getRange(1, 1, 1, 3).setValues([['이름', '목소리 ID', '만든 날']]).setFontWeight('bold'); sh.setFrozenRows(1); sh.setColumnWidth(2, 300); }
+  return sh;
+}
+function customVoices_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_VOICES);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
+    .filter(function (r) { return String(r[1]).trim(); })
+    .map(function (r) { return { name: String(r[0]).trim(), id: String(r[1]).trim(), created: r[2] instanceof Date ? Utilities.formatDate(r[2], tz_(), 'yyyy-MM-dd') : String(r[2]) }; });
+}
+function findVoiceId_(o) {
+  if (!o || typeof o !== 'object') return null;
+  for (var k in o) {
+    if (typeof o[k] === 'string' && /^voice_[\w-]+$/.test(o[k])) return o[k];
+    if (typeof o[k] === 'object') { var r = findVoiceId_(o[k]); if (r) return r; }
+  }
+  return null;
+}
+/** 녹음 두 개(샘플 10~30초 + 동의 문장)로 내 목소리 만들기 → 목소리 ID */
+function createVoice_(name, sourceB64, consentB64) {
+  name = String(name || '').trim() || '내 목소리';
+  if (!sourceB64 || !consentB64) throw new Error('샘플 녹음과 동의 문장 녹음이 모두 필요합니다.');
+  var settings = getSettings_();
+  var j = geminiFetch_('https://generativelanguage.googleapis.com/v1beta/voices', {
+    store: true,
+    voice: {
+      model: settings['음성 모델'] || 'gemini-3.8-flash-tts',
+      type: 'replicated',
+      display_name: name,
+      replicated: {
+        source_audio: { mime_type: 'audio/wav', data: sourceB64 },
+        consent_audio: { mime_type: 'audio/wav', data: consentB64 }
+      }
+    }
+  }, 1);
+  var id = findVoiceId_(j);
+  if (!id) throw new Error('목소리 ID를 받지 못했습니다: ' + JSON.stringify(j).slice(0, 300));
+  voiceSheet_().appendRow([name, id, new Date()]);
+  return { name: name, id: id };
+}
+function deleteVoice_(id) {
+  if (!/^voice_[\w-]+$/.test(id || '')) throw new Error('잘못된 목소리 ID');
+  try {
+    UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/voices/' + id, { method: 'delete', muteHttpExceptions: true, headers: { 'x-goog-api-key': apiKey_() } });
+  } catch (e) { }
+  var sh = voiceSheet_();
+  for (var r = sh.getLastRow(); r >= 2; r--) if (String(sh.getRange(r, 2).getValues()[0][0]).trim() === id) sh.deleteRow(r);
+  if (getSettings_()['목소리'] === id) setSetting_('목소리', 'Sulafat');
+  return customVoices_();
+}
+
 /* ============================ 주간 데이터 (웹 화면용) ============================ */
 
 function weekData(date) {
@@ -514,12 +584,12 @@ function weekData(date) {
       var a = findAudio_(audioKey_(settings, s.narration));
       s.audio = a || null;
     }
-    s.items = s.items.map(function (r) { return { row: r.row, type: r.type, title: r.title, body: r.body, memo: r.memo, script: r.script, photos: r.photos }; });
+    s.items = s.items.map(function (r) { return { row: r.row, type: r.type, title: r.title, body: r.body, memo: r.memo, script: r.script, photos: r.photos, fixed: !!r.fixed }; });
   });
   return {
     date: date, slides: slides,
     settings: { voice: settings['목소리'], style: settings['말투'], holdSec: Number(settings['음성 없는 슬라이드 표시 시간(초)']) || 8, gapMs: PARAGRAPH_GAP_MS, theme: settings['배경'] || 'sky',
-      autoDay: settings['자동 준비 요일'], autoHour: settings['자동 준비 시각'] },
+      autoDay: settings['자동 준비 요일'], autoHour: settings['자동 준비 시각'], customVoices: customVoices_(), consent: CONSENT_KO },
     ppt: findPpt_(date),
     hasApiKey: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')
   };
@@ -648,23 +718,88 @@ function buildPptForWeek_(date) {
       : Utilities.newBlob(data, 'application/octet-stream', name);
   }, presXml, out, { autoAdvance: true, title: '교회의 사역과 나눔 ' + date });
 
-  var blobs = Object.keys(files).map(function (k) { return files[k].setName(k); });
-  var name = pptName_(date);
-  var zip = Utilities.zip(blobs, name).setContentType(PPTX_MIME).setName(name);
   var folder = getPptFolder_();
-  var old = folder.getFilesByName(name);
-  while (old.hasNext()) old.next().setTrashed(true);
-  var file = folder.createFile(zip);
-  PropertiesService.getScriptProperties().setProperty('PPT_' + date, file.getId());
-  return { url: file.getUrl(), id: file.getId(), name: name, slides: slides.length, missingAudio: missing };
+  function save(fname, mime) {
+    var blobs = Object.keys(files).map(function (k) { return files[k].setName(k); });
+    var zip = Utilities.zip(blobs, fname).setContentType(mime).setName(fname);
+    var old = folder.getFilesByName(fname);
+    while (old.hasNext()) old.next().setTrashed(true);
+    return folder.createFile(zip);
+  }
+  var name = pptName_(date);
+  var file = save(name, PPTX_MIME);                       // 편집용 .pptx
+  // 슬라이드쇼 파일 .ppsx: 열면 바로 슬라이드쇼로 시작 (콘텐츠 형식만 다름)
+  var ct = files['[Content_Types].xml'].getDataAsString('UTF-8').replace('presentationml.presentation.main+xml', 'presentationml.slideshow.main+xml');
+  files['[Content_Types].xml'] = Utilities.newBlob('').setDataFromString(ct, 'UTF-8').setName('[Content_Types].xml');
+  var showName = name.replace(/\.pptx$/, '.ppsx');
+  var show = save(showName, PPSX_MIME);
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('PPT_' + date, file.getId());
+  props.setProperty('PPSX_' + date, show.getId());
+  return { url: file.getUrl(), id: file.getId(), name: name, showId: show.getId(), showUrl: show.getUrl(), showName: showName,
+    slides: slides.length, missingAudio: missing };
 }
 
 function findPpt_(date) {
   var id = PropertiesService.getScriptProperties().getProperty('PPT_' + date);
   if (!id) return null;
-  try { var f = DriveApp.getFileById(id); if (f.isTrashed()) return null; return { url: f.getUrl(), id: id, updated: Utilities.formatDate(f.getLastUpdated(), tz_(), 'M/d HH:mm') }; }
-  catch (e) { return null; }
+  try {
+    var f = DriveApp.getFileById(id); if (f.isTrashed()) return null;
+    var r = { url: f.getUrl(), id: id, updated: Utilities.formatDate(f.getLastUpdated(), tz_(), 'M/d HH:mm') };
+    var sid = PropertiesService.getScriptProperties().getProperty('PPSX_' + date);
+    if (sid) { try { var sf = DriveApp.getFileById(sid); if (!sf.isTrashed()) r.showUrl = sf.getUrl(); } catch (e2) { } }
+    return r;
+  } catch (e) { return null; }
 }
+
+/* ============================ 발송 이메일 (수신자) ============================ */
+
+function recipSheet_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(SHEET_RECIP);
+  if (!sh) { sh = ss.insertSheet(SHEET_RECIP); sh.getRange(1, 1, 1, 2).setValues([['이름', '이메일']]).setFontWeight('bold'); sh.setFrozenRows(1); sh.setColumnWidth(1, 160); sh.setColumnWidth(2, 280); }
+  return sh;
+}
+function getRecipients_() {
+  var sh = recipSheet_();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues()
+    .map(function (r) { return { name: String(r[0]).trim(), email: String(r[1]).trim() }; })
+    .filter(function (r) { return r.email; });
+}
+function saveRecipients_(list) {
+  var clean = [], seen = {};
+  (list || []).forEach(function (r) {
+    var email = String(r.email || '').trim(), name = String(r.name || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('이메일 주소가 올바르지 않습니다: ' + email);
+    if (seen[email.toLowerCase()]) return;
+    seen[email.toLowerCase()] = 1; clean.push([name, email]);
+  });
+  var sh = recipSheet_();
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  if (clean.length) sh.getRange(2, 1, clean.length, 2).setValues(clean);
+  return getRecipients_();
+}
+
+/** 수신자 모두에게 슬라이드쇼(.ppsx) 파일을 보냄. 20MB가 넘으면 링크만 */
+function sendPptEmails_(date, ppt) {
+  var list = getRecipients_();
+  if (!list.length) return 0;
+  var file = DriveApp.getFileById(ppt.showId || ppt.id);
+  var blob = file.getBlob(), big = blob.getBytes().length > 20 * 1024 * 1024;
+  var subject = '[시카고언약장로교회] ' + koDate_(date) + ' 주일 광고 - 교회의 사역과 나눔';
+  list.forEach(function (r) {
+    var hi = (r.name ? r.name + '님, ' : '') + '안녕하세요.';
+    var body = hi + '\n\n' + koDate_(date) + ' 주일 "교회의 사역과 나눔" 광고 슬라이드를 보내 드립니다.\n' +
+      (big ? '파일이 커서 링크로 보내 드립니다: ' + file.getUrl() + '\n'
+           : '첨부 파일(' + blob.getName() + ')을 PowerPoint로 열면 슬라이드쇼가 바로 시작되고, 음성 안내가 나오며 자동으로 넘어갑니다.\n') +
+      '(휴대폰이나 메일 미리보기에서는 소리와 자동 넘김이 되지 않을 수 있습니다.)\n\n시카고언약장로교회';
+    var opt = { name: '시카고언약장로교회 광고' };
+    if (!big) opt.attachments = [blob.setName(ppt.showName || blob.getName())];
+    MailApp.sendEmail(r.email, subject, body, opt);
+  });
+  return list.length;
+}
+
 
 /* ============================ 웹 API ============================ */
 
@@ -685,6 +820,7 @@ function doGet(e) {
       case 'scripts': var n = generateScripts(date, p.force === '1'); return out_({ ok: true, generated: n, week: weekData(date) });
       case 'tts': return out_({ ok: true, audio: makeSlideAudio(date, Number(p.slide), p.force === '1') });
       case 'buildppt': return out_({ ok: true, ppt: buildPptForWeek_(date) });
+      case 'recipients': return out_({ ok: true, list: getRecipients_() });
       case 'audio': return out_({ ok: true, mime: 'audio/wav', data: Utilities.base64Encode(DriveApp.getFileById(p.id).getBlob().getBytes()) });
       case 'image': var img = imageB64_(p.id); return out_({ ok: true, mime: img.mime, data: img.data });
       case 'voice':
@@ -700,6 +836,14 @@ function doPost(e) {
   try {
     var b = JSON.parse(e.postData.contents || '{}');
     checkKey_(b.key);
+    if (b.action === 'saveRecipients') return out_({ ok: true, list: saveRecipients_(b.list) });
+    if (b.action === 'createVoice') return out_({ ok: true, voice: createVoice_(b.name, b.source, b.consent), list: customVoices_() });
+    if (b.action === 'deleteVoice') return out_({ ok: true, list: deleteVoice_(b.id) });
+    if (b.action === 'sendNow') {
+      var d = b.date || nextSunday_();
+      var ppt = buildPptForWeek_(d);
+      return out_({ ok: true, sent: sendPptEmails_(d, ppt), ppt: ppt });
+    }
     if (b.action === 'saveScript') {
       var row = Number(b.row);
       if (row < 2) throw new Error('잘못된 행');
@@ -823,9 +967,10 @@ function autoPrepare() {
     }
     if (Date.now() - start > 4 * 60 * 1000) { scheduleContinue_(new Date(Date.now() + 60 * 1000)); return; }  // PPT는 다음 실행에서
     var ppt = buildPptForWeek_(date);
+    var sent = sendPptEmails_(date, ppt);
     notify_(koDate_(date) + ' 주일 광고 음성 PPT 완성',
-      koDate_(date) + ' 주일 광고 PPT를 만들어 Drive에 저장했습니다.\n\n' +
-      '▶ PPT 열기/내려받기: ' + ppt.url + '\n' +
+      koDate_(date) + ' 주일 광고 PPT를 만들어 Drive에 저장했습니다.' + (sent ? ' 수신자 ' + sent + '명에게 슬라이드쇼 파일을 보냈습니다.' : '') + '\n\n' +
+      '▶ 슬라이드쇼(.ppsx): ' + ppt.showUrl + '\n▶ 편집용(.pptx): ' + ppt.url + '\n' +
       (ppt.missingAudio ? '(음성 없는 슬라이드 ' + ppt.missingAudio + '장 — 웹 화면에서 확인해 주세요)\n' : '') +
       '\n원고 확인·수정: ' + page + '\n원고를 고쳤다면 웹 화면에서 음성을 다시 만들고 "PPT 내려받기"를 누르거나, 시트 메뉴 "이번 주 음성 PPT 지금 만들기"를 실행하세요.');
     props.deleteProperty('QUOTA_MAIL_' + date);

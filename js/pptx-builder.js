@@ -298,7 +298,7 @@
     if (exts.wav) ct += '<Default Extension="wav" ContentType="audio/wav"/>';
     if (exts.m4a) ct += '<Default Extension="m4a" ContentType="audio/mp4"/>';
     var O = 'application/vnd.openxmlformats-officedocument.';
-    ct += '<Override PartName="/ppt/presentation.xml" ContentType="' + O + 'presentationml.presentation.main+xml"/>' +
+    ct += '<Override PartName="/ppt/presentation.xml" ContentType="' + O + (opts.show ? 'presentationml.slideshow.main+xml' : 'presentationml.presentation.main+xml') + '"/>' +
       '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="' + O + 'presentationml.slideMaster+xml"/>' +
       '<Override PartName="/ppt/presProps.xml" ContentType="' + O + 'presentationml.presProps+xml"/>' +
       '<Override PartName="/ppt/viewProps.xml" ContentType="' + O + 'presentationml.viewProps+xml"/>' +

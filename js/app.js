@@ -70,7 +70,7 @@
     el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #themeSel').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #btnMail, #themeSel').forEach(function (x) { x.disabled = b; }); }
   async function run(fn) {
     if (state.busy) return;
     setBusy(true);
@@ -186,17 +186,25 @@
     }
     s.items.forEach(function (it) {
       var box = document.createElement('div'); box.className = 'item';
+      if (it.fixed) {
+        box.innerHTML = '<label>' + esc(it.title) + ' — 고정 원고 <span class="chip">시트 "설정" 탭에서 변경</span></label><div class="fixed-narr">' + esc(it.script) + '</div>';
+        right.appendChild(box); return;
+      }
       box.innerHTML = '<label>' + esc(it.title || lines(it.body)[0] || '광고') + ' — 낭독 원고</label>' +
         '<textarea placeholder="비어 있으면 ① 낭독 원고 만들기를 누르면 AI가 써 줍니다."></textarea>' +
         '<div class="row"><button class="primary save">원고 저장</button><span class="hint"></span></div>';
       var ta = box.querySelector('textarea'); ta.value = it.script || '';
       ta.oninput = function () { box.classList.toggle('dirty', ta.value.trim() !== (it.script || '')); };
-      box.querySelector('.save').onclick = function () {
+      var sv = box.querySelector('.save');
+      sv.onclick = function () {
+        sv.disabled = true; sv.textContent = '원고 저장 중…'; ta.readOnly = true;
         run(async function () {
           status('원고 저장 중…');
-          await post({ action: 'saveScript', row: it.row, script: ta.value });
-          await loadWeek(true);
-          status('저장했습니다. 이 슬라이드는 "② 음성 만들기"를 다시 눌러 주세요.', 'ok');
+          try {
+            await post({ action: 'saveScript', row: it.row, script: ta.value });
+            await loadWeek(true);
+            status('저장했습니다. 이 슬라이드는 "② 음성 만들기"를 다시 눌러 주세요.', 'ok');
+          } finally { sv.disabled = false; sv.textContent = '원고 저장'; ta.readOnly = false; }
         });
       };
       right.appendChild(box);
@@ -447,14 +455,21 @@
 
   // 목소리 들어보기 · 변경 (모달)
   var voiceSamples = {}, sampleAudio = new Audio();
-  function voiceLabel(v) { var f = (CFG.VOICES || []).filter(function (x) { return x[0] === v; })[0]; return v + (f ? ' · ' + f[1] : ''); }
-  function closeVoice() { sampleAudio.pause(); $('#dlgVoice').close(); }
+  function customVoices() { return (state.week && state.week.settings.customVoices) || []; }
+  function voiceLabel(v) {
+    var c = customVoices().filter(function (x) { return x.id === v; })[0];
+    if (c) return '★ ' + c.name + ' (내 목소리)';
+    var f = (CFG.VOICES || []).filter(function (x) { return x[0] === v; })[0]; return v + (f ? ' · ' + f[1] : '');
+  }
+  function closeVoice() { sampleAudio.pause(); if (recorder) recorder.stop(); $('#dlgVoice').close(); }
   $('#btnVoice').onclick = function () {
     if (!state.week) return;
     var cur = state.week.settings.voice;
     $('#vCurrent').textContent = voiceLabel(cur);
     $('#voiceSel').value = cur;
     $('#vMsg').textContent = '고른 목소리로 "안녕하세요, 교회의 사역과 나눔입니다."를 들려 드립니다.';
+    $('#vNew').hidden = true; $('#consentText').textContent = state.week.settings.consent || '';
+    updateVoiceTools();
     $('#dlgVoice').showModal();
   };
   $('#vCancel').onclick = closeVoice;
@@ -491,11 +506,166 @@
     });
   };
 
+
+
+  /* ---------------- 내 목소리 등록 (녹음/파일 → 24kHz 모노 WAV) ---------------- */
+  var recSlots = { 1: null, 2: null }, recorder = null, delArm = false;
+  function updateVoiceTools() {
+    var isMine = customVoices().some(function (v) { return v.id === $('#voiceSel').value; });
+    $('#vDelete').hidden = !isMine; delArm = false; $('#vDelete').textContent = '이 목소리 삭제';
+  }
+  $('#voiceSel').addEventListener('change', updateVoiceTools);
+  $('#vNewToggle').onclick = function () { $('#vNew').hidden = !$('#vNew').hidden; };
+  function bytesToB64(u8) { var s = '', CH = 0x8000; for (var i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s); }
+  async function toWav24k(blob) {
+    var buf = await blob.arrayBuffer();
+    var Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx();
+    var decoded = await ctx.decodeAudioData(buf.slice(0));
+    ctx.close && ctx.close();
+    var len = Math.ceil(decoded.duration * 24000), off = new OfflineAudioContext(1, len, 24000);
+    var src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+    var out = (await off.startRendering()).getChannelData(0);
+    var pcm = new Int16Array(out.length);
+    for (var i = 0; i < out.length; i++) { var v = Math.max(-1, Math.min(1, out[i])); pcm[i] = v < 0 ? v * 32768 : v * 32767; }
+    return { pcm: pcm, sec: out.length / 24000 };
+  }
+  async function useAudio(slot, blob) {
+    var info = $('#info' + slot);
+    info.textContent = '변환 중…';
+    try {
+      var r = await toWav24k(blob), pcm = r.pcm, note = '';
+      if (slot === 1) {
+        if (r.sec < 10) { recSlots[1] = null; info.textContent = '⚠ ' + r.sec.toFixed(1) + '초 — 10초 이상 필요합니다'; $('#play1').hidden = true; return; }
+        if (r.sec > 30) { pcm = pcm.subarray(0, 30 * 24000); note = ' (앞 30초만 사용)'; }
+      }
+      var wav = pcmToWav(pcm, 24000);
+      recSlots[slot] = wav;
+      info.textContent = '✓ ' + (pcm.length / 24000).toFixed(1) + '초' + note;
+      var pl = $('#play' + slot); pl.src = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })); pl.hidden = false;
+    } catch (e) { recSlots[slot] = null; info.textContent = '⚠ 이 파일을 읽지 못했습니다 (' + (e.message || e) + ')'; }
+  }
+  [1, 2].forEach(function (slot) {
+    $('#file' + slot).onchange = function (e) { if (e.target.files[0]) useAudio(slot, e.target.files[0]); e.target.value = ''; };
+    $('#rec' + slot).onclick = async function () {
+      var btn = $('#rec' + slot);
+      if (recorder && recorder.slot === slot) { recorder.stop(); return; }
+      if (recorder) return;
+      try {
+        var stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, channelCount: 1 } });
+        var mr = new MediaRecorder(stream), chunks = [], t0 = Date.now();
+        recorder = mr; mr.slot = slot;
+        mr.ondataavailable = function (ev) { if (ev.data.size) chunks.push(ev.data); };
+        var tick = setInterval(function () { btn.textContent = '■ 멈추기 ' + Math.round((Date.now() - t0) / 1000) + '초'; }, 500);
+        mr.onstop = function () {
+          clearInterval(tick); stream.getTracks().forEach(function (t) { t.stop(); });
+          recorder = null; btn.textContent = '● 다시 녹음'; btn.classList.remove('recording');
+          useAudio(slot, new Blob(chunks, { type: mr.mimeType || 'audio/webm' }));
+        };
+        mr.start(); btn.classList.add('recording'); btn.textContent = '■ 멈추기 0초';
+        if (slot === 1) setTimeout(function () { if (recorder === mr) mr.stop(); }, 31000);
+      } catch (e) { $('#info' + slot).textContent = '⚠ 마이크를 쓸 수 없습니다: ' + (e.message || e); }
+    };
+  });
+  $('#vCreate').onclick = async function () {
+    var name = $('#vnName').value.trim();
+    if (!name) { $('#vMsg').textContent = '⚠ 목소리 이름을 적어 주세요.'; $('#vnName').focus(); return; }
+    if (!recSlots[1] || !recSlots[2]) { $('#vMsg').textContent = '⚠ ① 샘플과 ② 동의 문장 녹음이 모두 필요합니다.'; return; }
+    var btn = $('#vCreate'); btn.disabled = true;
+    var t0 = Date.now(), tick = setInterval(function () { $('#vMsg').textContent = '내 목소리를 만드는 중… ' + Math.round((Date.now() - t0) / 1000) + '초'; }, 1000);
+    try {
+      var j = await post({ action: 'createVoice', name: name, source: bytesToB64(recSlots[1]), consent: bytesToB64(recSlots[2]) });
+      state.week.settings.customVoices = j.list;
+      fillVoices(state.week.settings.voice);
+      $('#voiceSel').value = j.voice.id; updateVoiceTools();
+      $('#vNew').hidden = true; recSlots = { 1: null, 2: null }; $('#vnName').value = '';
+      ['info1', 'info2'].forEach(function (id) { $('#' + id).textContent = ''; }); $('#play1').hidden = $('#play2').hidden = true;
+      $('#vMsg').textContent = '"' + j.voice.name + '" 목소리를 등록했습니다. ▶ 샘플 들어보기로 확인한 뒤 "이 목소리로 변경"을 누르세요.';
+    } catch (e) { $('#vMsg').textContent = '⚠ 등록하지 못했습니다: ' + (e.message || e); }
+    finally { clearInterval(tick); btn.disabled = false; }
+  };
+  $('#vDelete').onclick = async function () {
+    var id = $('#voiceSel').value, v = customVoices().filter(function (x) { return x.id === id; })[0];
+    if (!v) return;
+    if (!delArm) { delArm = true; $('#vDelete').textContent = '"' + v.name + '" 삭제 — 한 번 더 누르세요'; return; }
+    $('#vDelete').disabled = true;
+    try {
+      var j = await post({ action: 'deleteVoice', id: id });
+      state.week.settings.customVoices = j.list;
+      if (state.week.settings.voice === id) state.week.settings.voice = 'Sulafat';
+      fillVoices(state.week.settings.voice); updateVoiceTools();
+      try { localStorage.removeItem('ccpcAd.sample.' + id); } catch (e) { }
+      $('#vMsg').textContent = '"' + v.name + '" 목소리를 삭제했습니다.';
+    } catch (e) { $('#vMsg').textContent = '⚠ ' + (e.message || e); }
+    finally { $('#vDelete').disabled = false; }
+  };
+
+  /* ---------------- 발송 이메일 (수신자 관리) ---------------- */
+  var mailState = { list: [], confirmSend: false };
+  function renderMail() {
+    var ul = $('#mailList');
+    if (!mailState.list.length) { ul.innerHTML = '<li class="empty-row">아직 받는 분이 없습니다. 아래에서 추가해 주세요.</li>'; return; }
+    ul.innerHTML = mailState.list.map(function (r, i) {
+      return '<li><span class="nm">' + esc(r.name || '(이름 없음)') + '</span><span class="em">' + esc(r.email) + '</span><button type="button" data-i="' + i + '">삭제</button></li>';
+    }).join('');
+    ul.querySelectorAll('button').forEach(function (b) {
+      b.onclick = function () {
+        var r = mailState.list[+b.dataset.i];
+        saveMail(mailState.list.filter(function (_, k) { return k !== +b.dataset.i; }), '"' + (r.name || r.email) + '"님을 삭제했습니다.');
+      };
+    });
+  }
+  function mailMsg(t, err) { var m = $('#mailMsg'); m.textContent = t || ''; m.style.color = err ? 'var(--err)' : ''; }
+  function mailBusy(b) { ['#mailAdd', '#mailSendNow'].forEach(function (id) { $(id).disabled = b; }); $('#mailList').style.opacity = b ? .6 : 1; }
+  async function saveMail(list, okText) {
+    mailBusy(true); mailMsg('저장 중…');
+    try { var j = await post({ action: 'saveRecipients', list: list }); mailState.list = j.list; renderMail(); mailMsg(okText); }
+    catch (e) { mailMsg('⚠ ' + (e.message || e), true); }
+    finally { mailBusy(false); }
+  }
+  $('#btnMail').onclick = async function () {
+    mailState.confirmSend = false; $('#mailSendNow').textContent = '이번 주 PPT 지금 보내기';
+    $('#mailList').innerHTML = '<li class="empty-row">불러오는 중…</li>'; mailMsg('');
+    $('#dlgMail').showModal();
+    try { mailState.list = (await api('recipients')).list; renderMail(); }
+    catch (e) { mailMsg('⚠ ' + (e.message || e), true); }
+  };
+  $('#mailClose').onclick = function () { $('#dlgMail').close(); };
+  $('#mailAdd').onclick = function () {
+    var name = $('#mailName').value.trim(), email = $('#mailEmail').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { mailMsg('⚠ 이메일 주소를 확인해 주세요.', true); $('#mailEmail').focus(); return; }
+    if (mailState.list.some(function (r) { return r.email.toLowerCase() === email.toLowerCase(); })) { mailMsg('이미 있는 주소입니다.', true); return; }
+    $('#mailName').value = ''; $('#mailEmail').value = '';
+    saveMail(mailState.list.concat([{ name: name, email: email }]), '"' + (name || email) + '"님을 추가했습니다.');
+  };
+  $('#mailEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#mailAdd').click(); } });
+  $('#mailSendNow').onclick = async function () {
+    if (!state.week) return;
+    if (!mailState.list.length) { mailMsg('먼저 받는 분을 추가해 주세요.', true); return; }
+    if (!mailState.confirmSend) {   // 두 번 눌러야 발송 (실수 방지)
+      mailState.confirmSend = true;
+      $('#mailSendNow').textContent = mailState.list.length + '명에게 보내기 — 한 번 더 누르세요';
+      mailMsg(koDay(state.week.date) + ' 광고 PPT를 Drive에 새로 만들어 ' + mailState.list.length + '명에게 보냅니다. (음성이 없는 슬라이드는 소리 없이 들어갑니다)');
+      return;
+    }
+    mailState.confirmSend = false; $('#mailSendNow').textContent = '이번 주 PPT 지금 보내기';
+    mailBusy(true);
+    var t0 = Date.now(), tick = setInterval(function () { mailMsg('PPT를 만들어 보내는 중… ' + Math.round((Date.now() - t0) / 1000) + '초'); }, 1000);
+    try {
+      var j = await post({ action: 'sendNow', date: state.week.date });
+      mailMsg(j.sent + '명에게 보냈습니다.' + (j.ppt.missingAudio ? ' (음성 없는 슬라이드 ' + j.ppt.missingAudio + '장)' : ''));
+      loadWeek(true);
+    } catch (e) { mailMsg('⚠ ' + (e.message || e), true); }
+    finally { clearInterval(tick); mailBusy(false); }
+  };
+  function koDay(d) { var p = d.split('-'); return Number(p[1]) + '월 ' + Number(p[2]) + '일'; }
+
   /* ---------------- 불러오기 ---------------- */
   function fillVoices(cur) {
-    var sel = $('#voiceSel'), list = (CFG.VOICES || []).slice();
-    if (cur && !list.some(function (v) { return v[0] === cur; })) list.unshift([cur, '설정값']);
-    sel.innerHTML = list.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join('');
+    var sel = $('#voiceSel'), list = (CFG.VOICES || []).slice(), mine = customVoices();
+    var known = mine.some(function (v) { return v.id === cur; }) || list.some(function (v) { return v[0] === cur; });
+    if (cur && !known) list.unshift([cur, '설정값']);
+    sel.innerHTML = (mine.length ? '<optgroup label="내 목소리">' + mine.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>★ ' + esc(v.name) + '</option>'; }).join('') + '</optgroup><optgroup label="기본 목소리">' : '') +
+      list.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join('') + (mine.length ? '</optgroup>' : '');
     $('#voiceNow').textContent = voiceLabel(cur);
   }
   async function loadWeek(keepScroll) {
@@ -506,7 +676,7 @@
     if (!localStorage.getItem('ccpcAd.theme') && j.week.settings.theme) fillThemes();
     fillVoices(j.week.settings.voice);
     var ap = $('#autoPpt');
-    if (j.week.ppt) { ap.hidden = false; ap.innerHTML = '📎 Drive에 저장된 음성 PPT (' + esc(j.week.ppt.updated) + ' 저장): <a href="' + esc(j.week.ppt.url) + '" target="_blank" rel="noopener">열기</a>'; }
+    if (j.week.ppt) { ap.hidden = false; ap.innerHTML = '📎 Drive에 저장된 음성 PPT (' + esc(j.week.ppt.updated) + '): <a href="' + esc(j.week.ppt.url) + '" target="_blank" rel="noopener">편집용 .pptx</a>' + (j.week.ppt.showUrl ? ' · <a href="' + esc(j.week.ppt.showUrl) + '" target="_blank" rel="noopener">슬라이드쇼 .ppsx</a>' : ''); }
     else ap.hidden = true;
     renderAll();
     status(j.week.hasApiKey ? '' : '⚠ Gemini API 키가 아직 없습니다. 구글 시트 메뉴 "📢 광고 도우미 > ② Gemini API 키 등록"을 해 주세요.', j.week.hasApiKey ? null : 'err');
