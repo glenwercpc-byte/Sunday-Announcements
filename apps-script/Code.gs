@@ -598,6 +598,7 @@ function weekData(date) {
     settings: { voice: settings['목소리'], style: settings['말투'], holdSec: Number(settings['음성 없는 슬라이드 표시 시간(초)']) || 8, gapMs: PARAGRAPH_GAP_MS, theme: settings['배경'] || 'sky',
       autoDay: settings['자동 준비 요일'], autoHour: settings['자동 준비 시각'], customVoices: customVoices_(), consent: CONSENT_KO },
     ppt: findPpt_(date),
+    playUrl: playUrl_(date),
     hasApiKey: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')
   };
 }
@@ -863,22 +864,57 @@ function saveRecipients_(list) {
 function sendPptEmails_(date, ppt) {
   var list = getRecipients_();
   if (!list.length) return 0;
+  var link = playUrl_(date);
   var file = DriveApp.getFileById(ppt.showId || ppt.id);
   var blob = file.getBlob(), big = blob.getBytes().length > 20 * 1024 * 1024;
   var subject = '[시카고언약장로교회] ' + koDate_(date) + ' 주일 광고 - 교회의 사역과 나눔';
   list.forEach(function (r) {
     var hi = (r.name ? r.name + '님, ' : '') + '안녕하세요.';
-    var body = hi + '\n\n' + koDate_(date) + ' 주일 "교회의 사역과 나눔" 광고 슬라이드를 보내 드립니다.\n' +
-      (big ? '파일이 커서 링크로 보내 드립니다: ' + file.getUrl() + '\n'
-           : '첨부 파일(' + blob.getName() + ')을 PowerPoint로 열면 슬라이드쇼가 바로 시작되고, 음성 안내가 나오며 자동으로 넘어갑니다.\n') +
-      '(휴대폰이나 메일 미리보기에서는 소리와 자동 넘김이 되지 않을 수 있습니다.)\n\n시카고언약장로교회';
-    var opt = { name: '시카고언약장로교회 광고' };
+    var body = hi + '\n\n' + koDate_(date) + ' 주일 "교회의 사역과 나눔" 광고입니다.\n\n' +
+      '▶ 아래 링크를 누르면 휴대폰이나 컴퓨터에서 바로 슬라이드쇼가 음성과 함께 재생됩니다:\n' + link + '\n\n' +
+      (big ? '' : '(PowerPoint가 있는 컴퓨터에서는 첨부 파일로도 보실 수 있습니다.)\n\n') + '시카고언약장로교회';
+    var html =
+      '<div style="font-family:-apple-system,Segoe UI,Malgun Gothic,sans-serif;max-width:520px;margin:0 auto;padding:8px 4px;color:#1d2733">' +
+      '<p style="font-size:16px;margin:0 0 6px">' + hi + '</p>' +
+      '<p style="font-size:16px;margin:0 0 22px">' + koDate_(date) + ' 주일 <b>교회의 사역과 나눔</b> 광고입니다.</p>' +
+      '<div style="text-align:center;margin:0 0 22px">' +
+      '<a href="' + link + '" style="display:inline-block;background:#185883;color:#ffffff;text-decoration:none;font-size:19px;font-weight:bold;padding:16px 34px;border-radius:999px">▶ 광고 슬라이드쇼 보기</a>' +
+      '<p style="font-size:13px;color:#66707c;margin:12px 0 0">휴대폰·컴퓨터 어디서나 누르면 음성과 함께 재생됩니다</p></div>' +
+      (big ? '' : '<p style="font-size:13px;color:#66707c;margin:0 0 6px">PowerPoint가 있는 컴퓨터에서는 첨부 파일(' + (ppt.showName || blob.getName()) + ')로도 보실 수 있습니다.</p>') +
+      '<p style="font-size:14px;margin:18px 0 0">시카고언약장로교회</p></div>';
+    var opt = { name: '시카고언약장로교회 광고', htmlBody: html };
     if (!big) opt.attachments = [blob.setName(ppt.showName || blob.getName())];
     MailApp.sendEmail(r.email, subject, body, opt);
   });
   return list.length;
 }
 
+
+
+/* ============================ 공유 재생 링크 (이메일 받는 분용, 그 주일만 보기) ============================ */
+function shareToken_(date) { return hash_(String(date) + '|' + (getSettings_()['접근 키'] || '') + '|share-v1').slice(0, 20); }
+function playUrl_(date) { return pageUrl_(getSettings_()) + 'play.html?date=' + date + '&s=' + shareToken_(date); }
+/** 재생에 필요한 것만 (원고·메모·설정 등은 빼고) */
+function shareWeek_(date) {
+  var w = weekData(date);
+  return {
+    date: date,
+    slides: w.slides.map(function (s) {
+      return { index: s.index, type: s.type, audio: s.audio ? { fileIds: s.audio.fileIds, durationMs: s.audio.durationMs } : null,
+        items: s.items.map(function (it) { return { title: it.title, body: it.body, photos: it.photos }; }) };
+    }),
+    settings: { theme: w.settings.theme, holdSec: w.settings.holdSec, gapMs: w.settings.gapMs }
+  };
+}
+/** 공유 링크로는 그 주일의 음성·사진만 받을 수 있게 확인 */
+function shareAllows_(date, kind, id) {
+  var w = shareWeek_(date), ok = false;
+  w.slides.forEach(function (s) {
+    if (kind === 'audio' && s.audio && s.audio.fileIds.indexOf(id) >= 0) ok = true;
+    if (kind === 'image') s.items.forEach(function (it) { if ((it.photos || []).indexOf(id) >= 0) ok = true; });
+  });
+  if (!ok) throw new Error('이 링크로는 볼 수 없는 자료입니다.');
+}
 
 /* ============================ 웹 API ============================ */
 
@@ -896,8 +932,16 @@ function checkKey_(k) {
 function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
-    checkKey_(p.key);
     var date = p.date || nextSunday_();
+    // 이메일의 재생 링크: 그 주일 자료를 보기만 (week / audio / image)
+    if (p.share) {
+      if (!p.date || p.share !== shareToken_(p.date)) throw new Error('링크가 올바르지 않거나 만료되었습니다.');
+      if (p.action === 'week') return out_({ ok: true, week: shareWeek_(date) });
+      if (p.action === 'audio') { shareAllows_(date, 'audio', p.id); return out_({ ok: true, mime: 'audio/wav', data: Utilities.base64Encode(DriveApp.getFileById(p.id).getBlob().getBytes()) }); }
+      if (p.action === 'image') { shareAllows_(date, 'image', p.id); var im = imageB64_(p.id); return out_({ ok: true, mime: im.mime, data: im.data }); }
+      throw new Error('이 링크로는 할 수 없는 요청입니다.');
+    }
+    checkKey_(p.key);
     switch (p.action) {
       case 'dates': return out_({ ok: true, dates: listDates_(), nextSunday: nextSunday_() });
       case 'week': return out_({ ok: true, week: weekData(date) });
@@ -1057,7 +1101,7 @@ function autoPrepare() {
     var sent = sendPptEmails_(date, ppt);
     notify_(koDate_(date) + ' 주일 광고 음성 PPT 완성',
       koDate_(date) + ' 주일 광고 PPT를 만들어 Drive에 저장했습니다.' + (sent ? ' 수신자 ' + sent + '명에게 슬라이드쇼 파일을 보냈습니다.' : '') + '\n\n' +
-      '▶ 슬라이드쇼(.ppsx): ' + ppt.showUrl + '\n▶ 편집용(.pptx): ' + ppt.url + '\n' +
+      '▶ 재생 링크(휴대폰·컴퓨터): ' + playUrl_(date) + '\n▶ 슬라이드쇼(.ppsx): ' + ppt.showUrl + '\n▶ 편집용(.pptx): ' + ppt.url + '\n' +
       (ppt.missingAudio ? '(음성 없는 슬라이드 ' + ppt.missingAudio + '장 — 웹 화면에서 확인해 주세요)\n' : '') +
       '\n원고 확인·수정: ' + page + '\n원고를 고쳤다면 웹 화면에서 음성을 다시 만들고 "PPT 내려받기"를 누르거나, 시트 메뉴 "이번 주 음성 PPT 지금 만들기"를 실행하세요.');
     props.deleteProperty('QUOTA_MAIL_' + date);

@@ -15,7 +15,7 @@
     var k = localStorage.getItem('ccpcAd.theme') || (state.week && state.week.settings.theme);
     return list.filter(function (t) { return t.key === k; })[0] || list[0];
   }
-  function themeBgUrl(type) { var t = theme(); return t.key === 'sky' ? '' : 'assets/themes/' + t.key + '-' + (type === 'cover' ? 'cover' : type === 'banner' ? 'banner' : 'plain') + '.jpg'; }
+  function themeBgUrl(type) { return SlideView.themeBgUrl(theme().key, type); }
 
   function openSettings() {
     $('#cfgUrl').value = apiUrl(); $('#cfgKey').value = apiKey(); $('#cfgAuto').checked = autoAdvance();
@@ -78,47 +78,15 @@
     finally { setBusy(false); }
   }
 
-  /* ---------------- 슬라이드 미리보기 ---------------- */
-  var B = PptxBuilder.BOX;
-  function pos(box) { return 'left:' + (box.x / SW * 100) + '%;top:' + (box.y / SH * 100) + '%;width:' + (box.w / SW * 100) + '%;height:' + (box.h / SH * 100) + '%;'; }
-  function cq(pt) { return (pt / 9.6).toFixed(3) + 'cqw'; } // 슬라이드 폭 960pt 기준
+  /* ---------------- 슬라이드 미리보기 (js/slide-view.js 공용) ---------------- */
   function lines(t) { return String(t || '').replace(/\r/g, '').split('\n'); }
-
   function renderSlide(s) {
-    var d = document.createElement('div');
-    d.className = 'sl ' + s.type;
-    if (s.type !== 'photo' && themeBgUrl(s.type)) d.style.backgroundImage = 'url(' + themeBgUrl(s.type) + ')';
-    var tc = '#' + theme().color;
-    var h = '';
-    var logo = '<img class="logo" src="assets/logo.png" alt="" style="' + pos(B.logo) + '">';
-    if (s.type === 'cover') {
-      h = '<div class="box t-cover" style="' + pos({ x: 873514, y: 2451639, w: 10236450, h: 1323439 }) + ';color:' + tc + '">교회의 사역과 나눔</div>' +
-        '<div class="box t-sub" style="' + pos({ x: 873514, y: 3522835, w: 10236450, h: 769441 }) + ';color:' + tc + '">Sharing of Ministry</div>' + logo;
-    } else if (s.type === 'banner') {
-      var it = s.items[0] || {};
-      var paras = [{ text: '' }].concat(lines(it.body).map(function (l) { return { text: l }; }));
-      var sz = PptxBuilder.fitSize(paras, B.bannerBody, 30, 18, 6);
-      var tsz = PptxBuilder.fitSize([{ text: it.title }], B.bannerTitle, 36, 24, 0);
-      h = '<div class="box t-banner" style="' + pos(B.bannerTitle) + 'font-size:' + cq(tsz) + '">' + esc(it.title) + '</div>' +
-        '<div class="box t-body banner" style="' + pos(B.bannerBody) + 'font-size:' + cq(sz) + '">' +
-        paras.map(function (p) { return '<p>' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>' + logo;
-    } else if (s.type === 'photo') {
-      var srcs = photoSources(s);
-      var cells = PptxBuilder.photoCells(srcs.length);
-      if (!srcs.length) h = '<div class="ph-empty">사진 없음 — 시트 "사진 링크"에 Drive 링크를 넣거나 아래에서 사진을 고르세요</div>';
-      srcs.forEach(function (src, k) {
-        h += '<div class="ph" data-src="' + esc(src.key) + '" style="' + pos(cells[k]) + '"></div>';
-      });
-    } else {
-      var pp = PptxBuilder.plainParas(s);
-      var psz = PptxBuilder.fitSize(pp.paras, B.plainBody, 30, 18, 0);
-      var box = pp.centered ? { x: 436132, y: B.plainBody.y, w: 11319735, h: B.plainBody.h } : B.plainBody;
-      h = '<div class="box t-body" style="' + pos(box) + 'font-size:' + cq(psz) + ';text-align:' + (pp.centered ? 'center' : 'left') + '">' +
-        pp.paras.map(function (p) { return '<p class="' + (p.kind === 'heading' || pp.centered ? 'h' : '') + '">' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>';
-    }
-    d.innerHTML = h;
-    if (s.type === 'photo') fillPhotos(d, s);
-    return d;
+    return SlideView.render(s, {
+      bgUrl: themeBgUrl(s.type), titleColor: '#' + theme().color,
+      photoSources: s.type === 'photo' ? photoSources(s) : [], loadImage: loadImage,
+      emptyPhotoText: '사진 없음 — 시트 "사진 링크"에 Drive 링크를 넣거나 아래에서 사진을 고르세요',
+      onError: function (e) { status('사진을 불러오지 못했습니다: ' + e.message, 'err'); }
+    });
   }
 
   function photoSources(s) {
@@ -140,14 +108,6 @@
     state.images[src.key] = p;
     try { return await p; } catch (e) { delete state.images[src.key]; throw e; }
   }
-  function fillPhotos(el, s) {
-    photoSources(s).forEach(function (src) {
-      loadImage(src).then(function (r) {
-        el.querySelectorAll('[data-src="' + CSS.escape(src.key) + '"]').forEach(function (n) { n.style.backgroundImage = 'url(' + r.url + ')'; });
-      }).catch(function (e) { status('사진을 불러오지 못했습니다: ' + e.message, 'err'); });
-    });
-  }
-
   /* ---------------- 카드 ---------------- */
   var TYPE_LABEL = { cover: '표지', banner: '제목형', plain: '일반', photo: '사진' };
   function renderAll() {
@@ -250,30 +210,14 @@
   async function slideAudio(s) {
     var key = s.audio.fileIds.join(',');
     if (state.merged[key]) return state.merged[key];
-    var parts = [];
-    for (var i = 0; i < s.audio.fileIds.length; i++) parts.push(AudioUtils.parseWav(await fetchWav(s.audio.fileIds[i])));
-    var rate = parts[0].sampleRate, gap = Math.round(rate * (state.week.settings.gapMs || 700) / 1000);
-    var mono = parts.map(function (p) {
-      if (p.channels === 1) return p.samples;
-      var m = new Int16Array(p.samples.length / 2); for (var k = 0; k < m.length; k++) m[k] = (p.samples[2 * k] + p.samples[2 * k + 1]) >> 1; return m;
-    });
-    var total = mono.reduce(function (a, m) { return a + m.length; }, 0) + gap * (mono.length - 1);
-    var out = new Int16Array(total), o = 0;
-    mono.forEach(function (m, i) { if (i) o += gap; out.set(m, o); o += m.length; });
-    var wav = pcmToWav(out, rate);
-    var r = { samples: out, rate: rate, durationMs: Math.round(total / rate * 1000), wav: wav, url: URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })) };
+    var wavs = [];
+    for (var i = 0; i < s.audio.fileIds.length; i++) wavs.push(await fetchWav(s.audio.fileIds[i]));
+    var r = SlideView.mergeWavs(wavs, state.week.settings.gapMs || 700);
+    r.url = URL.createObjectURL(new Blob([r.wav], { type: 'audio/wav' }));
     state.merged[key] = r;
     return r;
   }
-  function pcmToWav(samples, rate) {
-    var buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
-    function s(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
-    s(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); s(8, 'WAVE'); s(12, 'fmt ');
-    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
-    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, samples.length * 2, true);
-    new Int16Array(buf, 44).set(samples);
-    return new Uint8Array(buf);
-  }
+  var pcmToWav = SlideView.pcmToWav;
 
   /* ---------------- 단계별 동작 ---------------- */
   async function makeScripts() {
@@ -722,8 +666,16 @@
     if (!localStorage.getItem('ccpcAd.theme') && j.week.settings.theme) fillThemes();
     fillVoices(j.week.settings.voice);
     var ap = $('#autoPpt');
-    if (j.week.ppt) { ap.hidden = false; ap.innerHTML = '📎 Drive에 저장된 음성 PPT (' + esc(j.week.ppt.updated) + '): <a href="' + esc(j.week.ppt.url) + '" target="_blank" rel="noopener">편집용 .pptx</a>' + (j.week.ppt.showUrl ? ' · <a href="' + esc(j.week.ppt.showUrl) + '" target="_blank" rel="noopener">슬라이드쇼 .ppsx</a>' : ''); }
-    else ap.hidden = true;
+    var parts = [];
+    if (j.week.playUrl) parts.push('📺 재생 링크 (휴대폰·컴퓨터): <a href="' + esc(j.week.playUrl) + '" target="_blank" rel="noopener">열기</a> · <a href="#" id="copyPlay">링크 복사</a>');
+    if (j.week.ppt) parts.push('📎 Drive PPT (' + esc(j.week.ppt.updated) + '): <a href="' + esc(j.week.ppt.url) + '" target="_blank" rel="noopener">.pptx</a>' + (j.week.ppt.showUrl ? ' · <a href="' + esc(j.week.ppt.showUrl) + '" target="_blank" rel="noopener">.ppsx</a>' : ''));
+    ap.hidden = !parts.length; ap.innerHTML = parts.join('<br>');
+    var cp = document.getElementById('copyPlay');
+    if (cp) cp.onclick = function (e) {
+      e.preventDefault();
+      navigator.clipboard.writeText(j.week.playUrl).then(function () { cp.textContent = '복사했습니다 ✓'; setTimeout(function () { cp.textContent = '링크 복사'; }, 2000); },
+        function () { prompt('이 링크를 복사해 문자나 카톡으로 보내세요', j.week.playUrl); });
+    };
     renderAll();
     status(j.week.hasApiKey ? '' : '⚠ Gemini API 키가 아직 없습니다. 구글 시트 메뉴 "📢 광고 도우미 > ② Gemini API 키 등록"을 해 주세요.', j.week.hasApiKey ? null : 'err');
     if (keepScroll) window.scrollTo(0, y);

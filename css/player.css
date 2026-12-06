@@ -1,0 +1,27 @@
+/* 광고 슬라이드쇼 재생 화면 (이메일 링크로 여는 페이지) */
+body.player { background: #000; margin: 0; height: 100vh; height: 100dvh; overflow: hidden; color: #fff; -webkit-tap-highlight-color: transparent; user-select: none; }
+.p-stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+.p-slide { width: min(100vw, calc(100dvh * 16 / 9)); }
+.p-slide .sl { border-radius: 0; transition: opacity .45s ease; }
+.p-slide .sl.fade-in { opacity: 0; }
+
+.p-start { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px;
+  background: radial-gradient(ellipse at top, #2f86b8 0%, #185883 45%, #0d2f47 100%); text-align: center; }
+.p-start .p-logo { height: 54px; background: #fff; padding: 8px 14px; border-radius: 12px; }
+.p-start h1 { margin: 8px 0 0; font-size: clamp(26px, 6vw, 44px); letter-spacing: -.02em; }
+.p-date { margin: 0; font-size: clamp(15px, 3.6vw, 20px); color: #d6e9f6; }
+.p-big { margin-top: 18px; font: inherit; font-size: clamp(18px, 4.6vw, 24px); font-weight: 700; color: #185883; background: #fff; border: 0; border-radius: 999px;
+  padding: 16px 38px; box-shadow: 0 8px 30px rgba(0,0,0,.25); cursor: pointer; }
+.p-big:disabled { opacity: .75; cursor: default; }
+.p-big:not(:disabled) { animation: pPulse 2s ease-in-out infinite; }
+@keyframes pPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+.p-info { margin: 4px 0 0; font-size: 14px; color: #b9d6ea; min-height: 1.4em; }
+
+.p-ctrl { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0,0,0,.75)); transition: opacity .3s; }
+.p-ctrl.hide { opacity: 0; pointer-events: none; }
+.p-progress { height: 4px; background: rgba(255,255,255,.25); border-radius: 2px; overflow: hidden; margin-bottom: 8px; }
+.p-progress div { height: 100%; width: 0; background: #fff; transition: width .3s linear; }
+.p-buttons { display: flex; align-items: center; gap: 10px; }
+.p-buttons button { font: inherit; font-size: 18px; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; width: 48px; height: 42px; cursor: pointer; }
+.p-count { flex: 1; text-align: center; font-size: 15px; color: #ddd; }
