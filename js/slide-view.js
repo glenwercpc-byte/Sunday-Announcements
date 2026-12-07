@@ -16,6 +16,8 @@
     o = o || {};
     var d = document.createElement('div');
     d.className = 'sl ' + s.type;
+    var fo = root.PptxBuilder.fontOf(o.font);
+    if (fo.web) { useFont(fo.key); d.classList.add('font-custom'); d.style.setProperty('--slide-font', fo.web); }
     if (s.type !== 'photo' && o.bgUrl) d.style.backgroundImage = 'url(' + o.bgUrl + ')';
     var tc = o.titleColor || '#185883';
     var h = '';
@@ -65,6 +67,16 @@
    * 음성 재생에 맞춰 지금 읽는 광고(.grp)에 .reading을 붙였다 뗌.
    * marks: [{start, end}] (음성 길이 대비 비율). 같은 audio 요소에 다시 부르면 대상만 바뀜.
    */
+  /** 고른 글꼴을 Google Fonts에서 한 번만 불러옴 */
+  var fontLinks = {};
+  function useFont(key) {
+    var fo = root.PptxBuilder.fontOf(key);
+    if (!fo.gf || fontLinks[fo.gf]) return;
+    var l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + fo.gf + '&display=swap';
+    document.head.appendChild(l); fontLinks[fo.gf] = 1;
+  }
+
   function followReading(audio, el, marks) {
     audio._reading = { el: el, marks: marks || [] };
     if (audio._readingHooked) { update(audio); return; }
@@ -79,10 +91,16 @@
   }
   function update(audio) {
     var r = audio._reading; if (!r || !r.el) return;
-    var d = audio.duration, t = audio.currentTime, f = d > 0 && isFinite(d) ? t / d : -1;
+    var d = audio.duration, t = audio.currentTime, ok = d > 0 && isFinite(d);
+    var tail = root.PptxBuilder.READ_TAIL_MS / 1000;   // 다 읽기 조금 전에 원래 크기로 (PPT와 같음)
     r.el.querySelectorAll('.grp').forEach(function (g) {
       var m = r.marks[+g.dataset.item];
-      g.classList.toggle('reading', !!m && !audio.ended && f >= m.start && f < m.end);
+      var on = false;
+      if (m && ok && !audio.ended) {
+        var t0 = m.start * d, t1 = Math.min(m.end * d, d) - tail;
+        on = t1 - t0 >= 1.2 && t >= t0 && t < t1;   // 아주 짧은 광고는 확대하지 않음 (PPT와 같음)
+      }
+      g.classList.toggle('reading', on);
     });
   }
 
@@ -115,5 +133,5 @@
     return new Uint8Array(buf);
   }
 
-  root.SlideView = { render: render, followReading: followReading, themeBgUrl: themeBgUrl, mergeWavs: mergeWavs, pcmToWav: pcmToWav, esc: esc };
+  root.SlideView = { render: render, followReading: followReading, useFont: useFont, themeBgUrl: themeBgUrl, mergeWavs: mergeWavs, pcmToWav: pcmToWav, esc: esc };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

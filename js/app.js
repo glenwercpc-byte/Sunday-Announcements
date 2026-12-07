@@ -16,6 +16,10 @@
     return list.filter(function (t) { return t.key === k; })[0] || list[0];
   }
   function themeBgUrl(type) { return SlideView.themeBgUrl(theme().key, type); }
+  function font() {
+    var k = localStorage.getItem('ccpcAd.font') || (state.week && state.week.settings.font);
+    return PptxBuilder.fontOf(k);
+  }
 
   function openSettings() {
     $('#cfgUrl').value = apiUrl(); $('#cfgKey').value = apiKey(); $('#cfgAuto').checked = autoAdvance();
@@ -70,7 +74,7 @@
     el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #btnMail, #themeSel').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #btnMail, #themeSel, #fontSel').forEach(function (x) { x.disabled = b; }); }
   async function run(fn) {
     if (state.busy) return;
     setBusy(true);
@@ -82,7 +86,7 @@
   function lines(t) { return String(t || '').replace(/\r/g, '').split('\n'); }
   function renderSlide(s) {
     return SlideView.render(s, {
-      bgUrl: themeBgUrl(s.type), titleColor: '#' + theme().color,
+      bgUrl: themeBgUrl(s.type), titleColor: '#' + theme().color, font: font().key,
       photoSources: s.type === 'photo' ? photoSources(s) : [], loadImage: loadImage,
       emptyPhotoText: '사진 없음 — 시트 "사진 링크"에 Drive 링크를 넣거나 아래에서 사진을 고르세요',
       onError: function (e) { status('사진을 불러오지 못했습니다: ' + e.message, 'err'); }
@@ -335,8 +339,8 @@
     status('파일 묶는 중…', null, 0.97);
     var tpl = await (await fetch('assets/template.pptx')).arrayBuffer();
     var blob = await PptxBuilder.build(tpl, out, manual
-      ? { outputType: 'blob', autoAdvance: false, noAudio: true, title: '교회의 사역과 나눔 ' + w.date }
-      : { outputType: 'blob', autoAdvance: autoAdvance(), title: '교회의 사역과 나눔 ' + w.date });
+      ? { outputType: 'blob', autoAdvance: false, noAudio: true, font: font().key, title: '교회의 사역과 나눔 ' + w.date }
+      : { outputType: 'blob', autoAdvance: autoAdvance(), font: font().key, title: '교회의 사역과 나눔 ' + w.date });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = '교회의 사역과 나눔_' + w.date + (theme().key === 'sky' ? '' : '_' + theme().name.replace(/^\d+\.\s*/, '').replace(/[^\w가-힣]+/g, '')) + (manual ? '_수동넘김' : '') + '.pptx';
@@ -414,6 +418,21 @@
     post({ action: 'saveSetting', name: '배경', value: v }).catch(function (e) { status('배경을 시트에 저장하지 못했습니다: ' + e.message, 'err'); });
   };
   fillThemes();
+  function fillFonts() {
+    var cur = font().key;
+    $('#fontSel').innerHTML = PptxBuilder.FONTS.map(function (f) { return '<option value="' + f.key + '"' + (f.key === cur ? ' selected' : '') + '>' + esc(f.name) + '</option>'; }).join('');
+  }
+  $('#fontSel').onchange = function () {
+    var v = $('#fontSel').value;
+    localStorage.setItem('ccpcAd.font', v);
+    if (state.week) state.week.settings.font = v;
+    renderAll();
+    var f = font();
+    status('글꼴을 "' + f.name.replace(/^\d+\.\s*/, '') + '"(으)로 바꿨습니다. 미리보기·재생 링크·PPT 내려받기·매주 자동 PPT에 적용됩니다.' +
+      (f.install ? ' PowerPoint에서 이 글꼴로 보이려면 교회 컴퓨터에 글꼴이 설치돼 있어야 합니다 (없으면 PowerPoint가 비슷한 글꼴로 바꿔 보여 줍니다).' : ''), 'ok');
+    post({ action: 'saveSetting', name: '글꼴', value: v }).catch(function (e) { status('글꼴을 시트에 저장하지 못했습니다: ' + e.message, 'err'); });
+  };
+  fillFonts();
 
   // 목소리 들어보기 · 변경 (모달)
   var voiceSamples = {}, sampleAudio = new Audio();
@@ -682,6 +701,7 @@
     var j = await api('week', { date: $('#dateSel').value });
     state.week = j.week;
     if (!localStorage.getItem('ccpcAd.theme') && j.week.settings.theme) fillThemes();
+    if (!localStorage.getItem('ccpcAd.font') && j.week.settings.font) fillFonts();
     fillVoices(j.week.settings.voice);
     var ap = $('#autoPpt');
     var parts = [];

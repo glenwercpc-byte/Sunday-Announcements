@@ -39,6 +39,7 @@ var DEFAULT_SETTINGS = [
   ['고정 원고 제목', '점심봉사', '제목에 이 말이 들어간 광고는 AI 원고 대신 아래 고정 원고를 읽습니다 (띄어쓰기 무시)'],
   ['고정 원고', '점심봉사 안내는 주보를 참고해 주시기 바랍니다.', '위 광고에서 항상 읽는 문장'],
   ['배경', 'sky', 'PPT 배경: sky(하늘·첨탑) / grace(은혜의 빛) / navy(모던 네이비). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
+  ['글꼴', 'paperlogy', 'PPT 글꼴: paperlogy(원래) / malgun(맑은 고딕) / nanumgothic(나눔고딕) / nanummyeongjo(나눔명조) / notosans(본고딕) / gowunbatang(고운바탕). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
   ['자동 준비 요일', '토', '자동으로 음성 PPT를 만드는 요일 (일 월 화 수 목 금 토)'],
   ['자동 준비 시각', '15', '자동으로 만드는 시각 (0~23시, 15 = 오후 3시). 바꾼 뒤 메뉴에서 "자동 준비 켜기"를 다시 누르세요.'],
   ['음성 폴더 ID', '', '자동 생성됨'],
@@ -618,7 +619,7 @@ function weekData(date) {
   });
   return {
     date: date, slides: slides,
-    settings: { voice: settings['목소리'], style: settings['말투'], holdSec: Number(settings['음성 없는 슬라이드 표시 시간(초)']) || 8, gapMs: PARAGRAPH_GAP_MS, theme: settings['배경'] || 'sky',
+    settings: { voice: settings['목소리'], style: settings['말투'], holdSec: Number(settings['음성 없는 슬라이드 표시 시간(초)']) || 8, gapMs: PARAGRAPH_GAP_MS, theme: settings['배경'] || 'sky', font: settings['글꼴'] || 'paperlogy',
       autoDay: settings['자동 준비 요일'], autoHour: settings['자동 준비 시각'], customVoices: customVoices_(), consent: CONSENT_KO },
     ppt: findPpt_(date),
     playUrl: playUrl_(date),
@@ -747,7 +748,7 @@ function buildPptForWeek_(date) {
     files[name] = typeof data === 'string'
       ? Utilities.newBlob('').setDataFromString(data, 'UTF-8').setName(name)
       : Utilities.newBlob(data, 'application/octet-stream', name);
-  }, presXml, out, { autoAdvance: true, title: '교회의 사역과 나눔 ' + date });
+  }, presXml, out, { autoAdvance: true, font: String(settings['글꼴'] || 'paperlogy').trim(), title: '교회의 사역과 나눔 ' + date });
 
   var folder = getPptFolder_();
   function save(fname, mime) {
@@ -924,7 +925,7 @@ function shareWeek_(date) {
       return { index: s.index, type: s.type, marks: s.marks || [], audio: s.audio ? { fileIds: s.audio.fileIds, durationMs: s.audio.durationMs } : null,
         items: s.items.map(function (it) { return { title: it.title, body: it.body, photos: it.photos }; }) };
     }),
-    settings: { theme: w.settings.theme, holdSec: w.settings.holdSec, gapMs: w.settings.gapMs }
+    settings: { theme: w.settings.theme, font: w.settings.font, holdSec: w.settings.holdSec, gapMs: w.settings.gapMs }
   };
 }
 /** 공유 링크로는 그 주일의 음성·사진만 받을 수 있게 확인 */
@@ -1002,7 +1003,7 @@ function doPost(e) {
       SpreadsheetApp.getActive().getSheetByName(SHEET_ADS).getRange(row, COL.script).setValue(String(b.script || '').trim());
       return out_({ ok: true });
     }
-    if (b.action === 'saveSetting' && (b.name === '목소리' || b.name === '말투' || b.name === '배경')) {
+    if (b.action === 'saveSetting' && (b.name === '목소리' || b.name === '말투' || b.name === '배경' || b.name === '글꼴')) {
       ensureSettingsRows_();
       setSetting_(b.name, String(b.value || '')); return out_({ ok: true });
     }

@@ -47,7 +47,7 @@
   function show(k) {
     var s = week.slides[k], th = themeOf(week.settings.theme);
     var el = SlideView.render(s, {
-      bgUrl: SlideView.themeBgUrl(th.key, s.type), titleColor: '#' + th.color,
+      bgUrl: SlideView.themeBgUrl(th.key, s.type), titleColor: '#' + th.color, font: week.settings.font,
       photoSources: s.type === 'photo' ? ((s.items[0] && s.items[0].photos) || []).map(function (id) { return { key: id, id: id }; }) : [],
       loadImage: loadImage
     });

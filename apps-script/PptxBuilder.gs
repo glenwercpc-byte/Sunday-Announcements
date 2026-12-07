@@ -21,10 +21,25 @@
   var XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
   // 원본 PPT의 글꼴
-  var F = {
-    coverTitle: 'Paperlogy 7 Bold', coverSub: 'Paperlogy 3 Light',
-    banner: 'Paperlogy 8 ExtraBold', heading: 'Paperlogy 7 Bold', body: 'Paperlogy 4 Regular'
-  };
+  /**
+   * 글꼴 모음. ppt = PowerPoint에 들어가는 글꼴 이름 (그 컴퓨터에 설치돼 있어야 그대로 보임)
+   * web = 미리보기·재생 링크용 CSS 글꼴, gf = Google Fonts에서 불러올 이름, bold = 제목을 굵게
+   */
+  var FONTS = [
+    { key: 'paperlogy', name: '1. 페이퍼로지 (원래 글꼴)', ppt: { coverTitle: 'Paperlogy 7 Bold', coverSub: 'Paperlogy 3 Light', banner: 'Paperlogy 8 ExtraBold', heading: 'Paperlogy 7 Bold', body: 'Paperlogy 4 Regular' }, bold: false },
+    { key: 'malgun', name: '2. 맑은 고딕', ppt: '맑은 고딕', web: "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", gf: 'Noto+Sans+KR:wght@300;400;700;800', bold: true },
+    { key: 'nanumgothic', name: '3. 나눔고딕', ppt: '나눔고딕', web: "'Nanum Gothic', sans-serif", gf: 'Nanum+Gothic:wght@400;700;800', bold: true, install: true },
+    { key: 'nanummyeongjo', name: '4. 나눔명조', ppt: '나눔명조', web: "'Nanum Myeongjo', serif", gf: 'Nanum+Myeongjo:wght@400;700;800', bold: true, install: true },
+    { key: 'notosans', name: '5. 본고딕 (Noto Sans KR)', ppt: 'Noto Sans KR', web: "'Noto Sans KR', sans-serif", gf: 'Noto+Sans+KR:wght@300;400;700;800', bold: true, install: true },
+    { key: 'gowunbatang', name: '6. 고운바탕', ppt: 'Gowun Batang', web: "'Gowun Batang', serif", gf: 'Gowun+Batang:wght@400;700', bold: true, install: true }
+  ];
+  function fontOf(key) { return FONTS.filter(function (f) { return f.key === key; })[0] || FONTS[0]; }
+  function fontSet(key) {
+    var f = fontOf(key), p = f.ppt;
+    if (typeof p === 'string') p = { coverTitle: p, coverSub: p, banner: p, heading: p, body: p };
+    return { coverTitle: p.coverTitle, coverSub: p.coverSub, banner: p.banner, heading: p.heading, body: p.body, bold: !!f.bold };
+  }
+  var F = fontSet('paperlogy');   // assemble()에서 opts.font에 따라 바뀜
   // 텍스트 상자 위치 (원본 PPT에서 측정)
   var BOX = {
     bannerTitle: { x: 1392382, y: 249429, w: 9393382, h: 646331 },
@@ -134,7 +149,7 @@
    * 슬라이드가 시작되면 음성을 자동 재생 (PowerPoint "자동 실행" + "쇼 동안 숨기기").
    * emph: [{spid, t0, t1}] — 그 광고를 읽는 동안(t0~t1 ms) 글상자를 살짝 키웠다가 되돌림 (강조: 크게/작게)
    */
-  var ZOOM = 107000, UNZOOM = Math.round(100000 * 100000 / 107000), ZOOM_MS = 400;
+  var ZOOM = 107000, UNZOOM = Math.round(100000 * 100000 / 107000), ZOOM_MS = 400, READ_TAIL_MS = 800;
   function timingXml(spid, durMs, emph) {
     var id = 4, kids = '';
     function nid() { return ++id; }
@@ -175,7 +190,7 @@
   function coverShapes(slide, ctx) {
     var t = slide.title || '교회의 사역과 나눔', sub = slide.subtitle || 'Sharing of Ministry';
     return textBox(2, '제목', { x: 873514, y: 2451639, w: 10236450, h: 1323439 },
-        para(t, { align: 'ctr', sz: 80, font: F.coverTitle, color: ctx.titleColor }), 'ctr') +
+        para(t, { align: 'ctr', sz: 80, font: F.coverTitle, color: ctx.titleColor, bold: F.bold }), 'ctr') +
       textBox(3, '부제목', { x: 873514, y: 3522835, w: 10236450, h: 769441 },
         para(sub, { align: 'ctr', sz: 44, font: F.coverSub, color: ctx.titleColor }), 'ctr') +
       picture(4, '교회 로고', ctx.logoRid, BOX.logo);
@@ -192,7 +207,7 @@
     var fb = fitBox(paras.map(function (p) { return p.text; }), sz, BOX.bannerBody.w, 6);
     var body = { x: BOX.bannerBody.x, y: BOX.bannerBody.y, w: fb.w, h: Math.min(BOX.bannerBody.h, fb.h) };
     ctx.itemIds = [3];
-    return textBox(2, '제목', BOX.bannerTitle, para(title, { align: 'ctr', sz: tsz, font: F.banner, color: 'white' }), 'ctr') +
+    return textBox(2, '제목', BOX.bannerTitle, para(title, { align: 'ctr', sz: tsz, font: F.banner, color: 'white', bold: F.bold }), 'ctr') +
       textBox(3, '내용', body, bodyXml) +
       picture(4, '교회 로고', ctx.logoRid, BOX.logo);
   }
@@ -258,6 +273,7 @@
    */
   function assemble(put, presXml, slides, opts) {
     opts = Object.assign({ autoAdvance: true, padMs: 1200, defaultHoldMs: 10000, title: '교회의 사역과 나눔' }, opts || {});
+    F = fontSet(opts.font);
     var zip = { file: put };
     var mediaN = 0, sldIds = '', presRels = [], bgSeen = [];
     var exts = {};
@@ -319,7 +335,8 @@
           s.marks.forEach(function (m, k) {
             var sp = ctx.itemIds[k];
             if (!m || !sp) return;
-            var t0 = m.start * durMs, t1 = m.end * durMs;
+            // 다 읽기 조금 전(READ_TAIL_MS)에 원래 크기로 돌아오기 시작 → 다음 장으로 넘어가기 전에 꼭 제자리로
+            var t0 = m.start * durMs, t1 = Math.min(m.end * durMs, durMs) - READ_TAIL_MS;
             if (t1 - t0 >= 1200) emph.push({ spid: sp, t0: t0, t1: t1 });
           });
         }
@@ -387,5 +404,5 @@
     return pkg.generateAsync({ type: opts.outputType, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
   }
 
-  return { build: build, assemble: assemble, fitSize: fitSize, plainParas: plainParas, photoCells: photoCells, cropRect: cropRect, BOX: BOX };
+  return { build: build, assemble: assemble, fitSize: fitSize, plainParas: plainParas, photoCells: photoCells, cropRect: cropRect, BOX: BOX, FONTS: FONTS, fontOf: fontOf, READ_TAIL_MS: READ_TAIL_MS };
 });
