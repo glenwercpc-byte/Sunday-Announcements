@@ -869,13 +869,11 @@ function sendPptEmails_(date, ppt) {
   var blob = file.getBlob(), big = blob.getBytes().length > 20 * 1024 * 1024;
   var subject = '[시카고언약장로교회] ' + koDate_(date) + ' 주일 광고 - 교회의 사역과 나눔';
   list.forEach(function (r) {
-    var hi = (r.name ? r.name + '님, ' : '') + '안녕하세요.';
-    var body = hi + '\n\n' + koDate_(date) + ' 주일 "교회의 사역과 나눔" 광고입니다.\n\n' +
+    var body = koDate_(date) + ' 주일 "교회의 사역과 나눔" 광고입니다.\n\n' +
       '▶ 아래 링크를 누르면 휴대폰이나 컴퓨터에서 바로 슬라이드쇼가 음성과 함께 재생됩니다:\n' + link + '\n\n' +
       (big ? '' : '(PowerPoint가 있는 컴퓨터에서는 첨부 파일로도 보실 수 있습니다.)\n\n') + '시카고언약장로교회';
     var html =
       '<div style="font-family:-apple-system,Segoe UI,Malgun Gothic,sans-serif;max-width:520px;margin:0 auto;padding:8px 4px;color:#1d2733">' +
-      '<p style="font-size:16px;margin:0 0 6px">' + hi + '</p>' +
       '<p style="font-size:16px;margin:0 0 22px">' + koDate_(date) + ' 주일 <b>교회의 사역과 나눔</b> 광고입니다.</p>' +
       '<div style="text-align:center;margin:0 0 22px">' +
       '<a href="' + link + '" style="display:inline-block;background:#185883;color:#ffffff;text-decoration:none;font-size:19px;font-weight:bold;padding:16px 34px;border-radius:999px">▶ 광고 슬라이드쇼 보기</a>' +
