@@ -29,8 +29,8 @@
       var sz = root.PptxBuilder.fitSize(paras, B.bannerBody, 30, 18, 6);
       var tsz = root.PptxBuilder.fitSize([{ text: it.title }], B.bannerTitle, 36, 24, 0);
       h = '<div class="box t-banner" style="' + pos(B.bannerTitle) + 'font-size:' + cq(tsz) + '">' + esc(it.title) + '</div>' +
-        '<div class="box t-body banner" style="' + pos(B.bannerBody) + 'font-size:' + cq(sz) + '">' +
-        paras.map(function (p) { return '<p>' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>' + logo;
+        '<div class="box t-body banner" style="' + pos(B.bannerBody) + 'font-size:' + cq(sz) + '"><div class="grp" data-item="0">' +
+        paras.map(function (p) { return '<p>' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div></div>' + logo;
     } else if (s.type === 'photo') {
       var srcs = o.photoSources || [];
       var cells = root.PptxBuilder.photoCells(srcs.length);
@@ -40,8 +40,15 @@
       var pp = root.PptxBuilder.plainParas(s);
       var psz = root.PptxBuilder.fitSize(pp.paras, B.plainBody, 30, 18, 0);
       var box = pp.centered ? { x: 436132, y: B.plainBody.y, w: 11319735, h: B.plainBody.h } : B.plainBody;
-      h = '<div class="box t-body" style="' + pos(box) + 'font-size:' + cq(psz) + ';text-align:' + (pp.centered ? 'center' : 'left') + '">' +
-        pp.paras.map(function (p) { return '<p class="' + (p.kind === 'heading' || pp.centered ? 'h' : '') + '">' + (esc(p.text) || '&nbsp;') + '</p>'; }).join('') + '</div>';
+      // 광고마다 묶음(.grp)으로 감싸서, 읽는 광고만 살짝 키울 수 있게
+      var html = '', open = -1;
+      pp.paras.forEach(function (p) {
+        var k = p.item == null ? -1 : p.item;
+        if (k !== open) { if (open >= 0) html += '</div>'; if (k >= 0) html += '<div class="grp" data-item="' + k + '">'; open = k; }
+        html += '<p class="' + (p.kind === 'heading' || pp.centered ? 'h' : '') + '">' + (esc(p.text) || '&nbsp;') + '</p>';
+      });
+      if (open >= 0) html += '</div>';
+      h = '<div class="box t-body' + (pp.centered ? ' ctr' : '') + '" style="' + pos(box) + 'font-size:' + cq(psz) + ';text-align:' + (pp.centered ? 'center' : 'left') + '">' + html + '</div>';
     }
     d.innerHTML = h;
     if (s.type === 'photo' && o.loadImage) {
@@ -52,6 +59,31 @@
       });
     }
     return d;
+  }
+
+  /**
+   * 음성 재생에 맞춰 지금 읽는 광고(.grp)에 .reading을 붙였다 뗌.
+   * marks: [{start, end}] (음성 길이 대비 비율). 같은 audio 요소에 다시 부르면 대상만 바뀜.
+   */
+  function followReading(audio, el, marks) {
+    audio._reading = { el: el, marks: marks || [] };
+    if (audio._readingHooked) { update(audio); return; }
+    audio._readingHooked = true;
+    ['timeupdate', 'seeked', 'play'].forEach(function (ev) { audio.addEventListener(ev, function () { update(audio); }); });
+    ['ended', 'emptied'].forEach(function (ev) { audio.addEventListener(ev, function () { clear(audio); }); });
+    update(audio);
+  }
+  function clear(audio) {
+    var r = audio._reading; if (!r || !r.el) return;
+    r.el.querySelectorAll('.grp.reading').forEach(function (g) { g.classList.remove('reading'); });
+  }
+  function update(audio) {
+    var r = audio._reading; if (!r || !r.el) return;
+    var d = audio.duration, t = audio.currentTime, f = d > 0 && isFinite(d) ? t / d : -1;
+    r.el.querySelectorAll('.grp').forEach(function (g) {
+      var m = r.marks[+g.dataset.item];
+      g.classList.toggle('reading', !!m && !audio.ended && f >= m.start && f < m.end);
+    });
   }
 
   /** 테마 배경 이미지 주소 (sky는 CSS 기본 배경) */
@@ -83,5 +115,5 @@
     return new Uint8Array(buf);
   }
 
-  root.SlideView = { render: render, themeBgUrl: themeBgUrl, mergeWavs: mergeWavs, pcmToWav: pcmToWav, esc: esc };
+  root.SlideView = { render: render, followReading: followReading, themeBgUrl: themeBgUrl, mergeWavs: mergeWavs, pcmToWav: pcmToWav, esc: esc };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

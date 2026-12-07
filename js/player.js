@@ -53,6 +53,7 @@
     });
     el.classList.add('fade-in');
     var host = $('#slideHost'); host.innerHTML = ''; host.appendChild(el);
+    show.el = el;
     requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.remove('fade-in'); }); });
     $('#pCount').textContent = (k + 1) + ' / ' + week.slides.length;
     $('#pBar').style.width = ((k + 1) / week.slides.length * 100) + '%';
@@ -68,6 +69,7 @@
       if (i !== k) return;
       if (!url) { timer = setTimeout(function () { if (playing) go(i + 1); }, (week.settings.holdSec || 8) * 1000); return; }
       audio.src = url; audio.onended = next;
+      SlideView.followReading(audio, show.el, week.slides[k].marks);   // 읽는 광고 확대
       if (playing) audio.play().catch(function () { setPaused(true); info(''); });
     }).catch(function () { next(); });
   }

@@ -270,10 +270,33 @@ function buildSlides_(date, settings) {
       s.narration = parts.filter(String).join('\n\n');
     }
     if (i === slides.length - 1 && closing && s.narration) s.narration += '\n\n' + closing;
+    s.marks = readingMarks_(s, i === slides.length - 1 ? closing : '');
     s.index = i;
     delete s.lines;
   });
   return slides;
+}
+
+/**
+ * 음성에서 각 광고를 읽는 구간(전체 길이 대비 0~1)을 원고 글자 수로 추정
+ * → 재생할 때 읽고 있는 광고 글씨를 잠깐 키움. 표지·사진은 없음.
+ */
+function readingMarks_(s, closing) {
+  if (s.type === 'cover' || s.type === 'photo' || !s.narration) return [];
+  var GAP = 5;   // 문단 사이 쉼 ≈ 글자 5개
+  var len = function (t) { return String(t || '').replace(/\s+/g, '').length; };
+  var segs = s.items.map(function (it) { return len(it.script); });
+  var total = 0;
+  segs.forEach(function (n, k) { total += n + (k ? GAP : 0); });
+  if (closing) total += GAP + len(closing);
+  if (!total) return [];
+  var pos = 0, marks = [];
+  segs.forEach(function (n, k) {
+    if (k) pos += GAP;
+    marks.push(n ? { start: +(pos / total).toFixed(4), end: +((pos + n) / total).toFixed(4) } : null);
+    pos += n;
+  });
+  return marks;
 }
 
 /* ============================ Gemini: 낭독 원고 ============================ */
@@ -701,7 +724,7 @@ function buildPptForWeek_(date) {
 
   var hold = (Number(settings['음성 없는 슬라이드 표시 시간(초)']) || 8) * 1000, missing = 0;
   var out = slides.map(function (s) {
-    var o = { type: s.type, items: s.items, holdMs: hold, titleColor: THEME_COLORS[theme] };
+    var o = { type: s.type, items: s.items, holdMs: hold, titleColor: THEME_COLORS[theme], marks: s.marks };
     if (s.type !== 'photo') { var bg = themeBg(s.type); if (bg) o.bg = bg; }
     if (s.narration) {
       var a = findAudio_(audioKey_(settings, s.narration));
@@ -898,7 +921,7 @@ function shareWeek_(date) {
   return {
     date: date,
     slides: w.slides.map(function (s) {
-      return { index: s.index, type: s.type, audio: s.audio ? { fileIds: s.audio.fileIds, durationMs: s.audio.durationMs } : null,
+      return { index: s.index, type: s.type, marks: s.marks || [], audio: s.audio ? { fileIds: s.audio.fileIds, durationMs: s.audio.durationMs } : null,
         items: s.items.map(function (it) { return { title: it.title, body: it.body, photos: it.photos }; }) };
     }),
     settings: { theme: w.settings.theme, holdSec: w.settings.holdSec, gapMs: w.settings.gapMs }

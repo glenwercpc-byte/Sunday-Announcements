@@ -6,7 +6,7 @@
 <title>주일 광고 도우미 · 교회의 사역과 나눔</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="css/style.css?v=20261206a">
+<link rel="stylesheet" href="css/style.css?v=20261207a">
 </head>
 <body>
 <header class="top">
@@ -36,7 +36,13 @@
     <button class="step" id="btnScripts"><b>①</b> 낭독 원고 만들기<small>비어 있는 원고만 AI가 작성</small></button>
     <button class="step" id="btnAudio"><b>②</b> 음성 만들기<small>원고가 바뀐 슬라이드만 새로</small></button>
     <button class="step" id="btnPlay"><b>▶</b> 미리보기<small>슬라이드쇼처럼 듣고 보기</small></button>
-    <button class="step primary" id="btnPptx"><b>③</b> PPT 내려받기<small>음성 자동 재생 · 자동 넘김</small></button>
+    <div class="pptx-wrap">
+      <button class="step primary" id="btnPptx" aria-haspopup="true"><b>③</b> PPT 내려받기 ▾<small>두 가지 중 선택</small></button>
+      <div class="pptx-menu" id="pptxMenu" hidden>
+        <button type="button" data-mode="auto">1. 음성 자동 재생 · 자동 넘김 PPT<small>F5를 누르면 읽어 주며 저절로 넘어감 · 읽는 광고 확대</small></button>
+        <button type="button" data-mode="manual">2. 일반 PPT (Regular Manual Skip)<small>음성 없이 클릭하거나 →키로 한 장씩 넘김</small></button>
+      </div>
+    </div>
   </section>
   <div class="all-in-one">
     <span id="autoPpt" class="auto-ppt" hidden></span>
@@ -136,12 +142,12 @@
   </div>
 </div>
 
-<script src="js/config.js?v=20261206a"></script>
+<script src="js/config.js?v=20261207a"></script>
 <script src="js/vendor/jszip.min.js"></script>
 <script src="js/vendor/lame.min.js"></script>
-<script src="js/pptx-builder.js?v=20261206a"></script>
-<script src="js/audio-utils.js?v=20261206a"></script>
-<script src="js/slide-view.js?v=20261206a"></script>
-<script src="js/app.js?v=20261206a"></script>
+<script src="js/pptx-builder.js?v=20261207a"></script>
+<script src="js/audio-utils.js?v=20261207a"></script>
+<script src="js/slide-view.js?v=20261207a"></script>
+<script src="js/app.js?v=20261207a"></script>
 </body>
 </html>

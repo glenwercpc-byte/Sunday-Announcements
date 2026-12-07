@@ -57,6 +57,22 @@
     }
     return n;
   }
+  function lineWidthPt(line, sizePt) { var w = 0; for (var i = 0; i < (line || '').length; i++) w += charEm(line[i]) * sizePt; return w; }
+  /**
+   * 문단들이 실제로 차지할 글상자 크기(EMU). 확대 효과가 글자 가운데를 기준으로 커지도록
+   * 글상자를 글 크기에 맞춤 (줄이 넘치면 원래 폭 그대로). 폭은 15% 여유를 둬서 줄바꿈이 달라지지 않게 함.
+   */
+  function fitBox(texts, sizePt, maxW, spcBefPt) {
+    var widthPt = (maxW - 182880) / EMU_PER_PT, lines = 0, w = 0;
+    texts.forEach(function (t) {
+      var n = wrapCount(t, sizePt, widthPt); lines += n;
+      w = Math.max(w, n > 1 ? widthPt : lineWidthPt(t, sizePt));
+    });
+    var bw = Math.min(maxW, Math.round(w * 1.15 * EMU_PER_PT + 182880 + sizePt * EMU_PER_PT));
+    var bh = Math.round((lines * sizePt * 1.22 + texts.length * (spcBefPt || 0)) * EMU_PER_PT + 91440 + sizePt * 0.3 * EMU_PER_PT);
+    return { w: bw, h: bh, lines: lines };
+  }
+
   /** paragraphs: [{text, gapBefore}] → 들어가는 가장 큰 글자 크기(pt) */
   function fitSize(paragraphs, box, maxPt, minPt, spcBefPt) {
     var widthPt = (box.w - 182880) / EMU_PER_PT, heightPt = (box.h - 91440) / EMU_PER_PT;
@@ -114,21 +130,41 @@
       '<p:spPr><a:xfrm><a:off x="' + (SW - s - 120000) + '" y="' + (SH - s - 120000) + '"/><a:ext cx="' + s + '" cy="' + s + '"/></a:xfrm>' +
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
   }
-  /** 슬라이드가 시작되면 음성을 자동 재생 (PowerPoint "자동 실행" + "쇼 동안 숨기기") */
-  function timingXml(spid, durMs) {
+  /**
+   * 슬라이드가 시작되면 음성을 자동 재생 (PowerPoint "자동 실행" + "쇼 동안 숨기기").
+   * emph: [{spid, t0, t1}] — 그 광고를 읽는 동안(t0~t1 ms) 글상자를 살짝 키웠다가 되돌림 (강조: 크게/작게)
+   */
+  var ZOOM = 107000, UNZOOM = Math.round(100000 * 100000 / 107000), ZOOM_MS = 400;
+  function timingXml(spid, durMs, emph) {
+    var id = 4, kids = '';
+    function nid() { return ++id; }
+    var mc = nid(), mcb = nid();
+    kids += '<p:par><p:cTn id="' + mc + '" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
+      '<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="' + mcb + '" dur="' + durMs + '" fill="hold"/><p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl></p:cBhvr></p:cmd>' +
+      '</p:childTnLst></p:cTn></p:par>';
+    var bld = {};
+    (emph || []).forEach(function (e) {
+      [[e.t0, ZOOM], [Math.max(e.t0 + ZOOM_MS, e.t1 - ZOOM_MS), UNZOOM]].forEach(function (step) {
+        var a = nid(), b = nid();
+        kids += '<p:par><p:cTn id="' + a + '" presetID="6" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="withEffect"><p:stCondLst><p:cond delay="' + Math.round(step[0]) + '"/></p:stCondLst><p:childTnLst>' +
+          '<p:animScale><p:cBhvr><p:cTn id="' + b + '" dur="' + ZOOM_MS + '" fill="hold"/><p:tgtEl><p:spTgt spid="' + e.spid + '"/></p:tgtEl></p:cBhvr>' +
+          '<p:by x="' + step[1] + '" y="' + step[1] + '"/></p:animScale></p:childTnLst></p:cTn></p:par>';
+      });
+      bld[e.spid] = 1;
+    });
+    var au = nid();
+    var bldLst = Object.keys(bld).length ? '<p:bldLst>' + Object.keys(bld).map(function (k) { return '<p:bldP spid="' + k + '" grpId="0" animBg="1"/>'; }).join('') + '</p:bldLst>' : '';
     return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>' +
       '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>' +
       '<p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>' +
-      '<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
-      '<p:par><p:cTn id="5" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
-      '<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="6" dur="' + durMs + '" fill="hold"/><p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl></p:cBhvr></p:cmd>' +
-      '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>' +
+      '<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' + kids +
+      '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>' +
       '</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>' +
       '<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>' +
-      '<p:audio><p:cMediaNode vol="100000" showWhenStopped="0"><p:cTn id="7" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>' +
+      '<p:audio><p:cMediaNode vol="100000" showWhenStopped="0"><p:cTn id="' + au + '" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>' +
       '<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst></p:cTn>' +
       '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl></p:cMediaNode></p:audio>' +
-      '</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
+      '</p:childTnLst></p:cTn></p:par></p:tnLst>' + bldLst + '</p:timing>';
   }
 
   function bodyLines(text) {
@@ -153,8 +189,11 @@
     var sz = fitSize(paras, BOX.bannerBody, 30, 18, 6);
     var tsz = fitSize([{ text: title }], BOX.bannerTitle, 36, 24, 0);
     var bodyXml = paras.map(function (p) { return para(p.text, { sz: sz, font: F.body, color: 'black', bold: true, spcBef: 6 }); }).join('');
+    var fb = fitBox(paras.map(function (p) { return p.text; }), sz, BOX.bannerBody.w, 6);
+    var body = { x: BOX.bannerBody.x, y: BOX.bannerBody.y, w: fb.w, h: Math.min(BOX.bannerBody.h, fb.h) };
+    ctx.itemIds = [3];
     return textBox(2, '제목', BOX.bannerTitle, para(title, { align: 'ctr', sz: tsz, font: F.banner, color: 'white' }), 'ctr') +
-      textBox(3, '내용', BOX.bannerBody, bodyXml) +
+      textBox(3, '내용', body, bodyXml) +
       picture(4, '교회 로고', ctx.logoRid, BOX.logo);
   }
 
@@ -164,20 +203,33 @@
     var centered = items.length === 1 && !items[0].title;
     items.forEach(function (it, i) {
       if (i > 0) out.push({ text: '', kind: 'gap' });
-      if (it.title) out.push({ text: it.title, kind: 'heading' });
-      bodyLines(it.body).forEach(function (l) { out.push({ text: l, kind: 'body' }); });
+      if (it.title) out.push({ text: it.title, kind: 'heading', item: i });
+      bodyLines(it.body).forEach(function (l) { out.push({ text: l, kind: 'body', item: i }); });
     });
     if (centered) out.unshift({ text: '', kind: 'gap' });
     return { paras: out, align: centered ? 'ctr' : 'l', centered: centered };
   }
-  function plainShapes(slide) {
+  /** 일반 슬라이드: 광고마다 글상자 하나 (읽는 광고만 확대하기 위해). 위치·글자 크기는 한 상자일 때와 같게 쌓음 */
+  function plainShapes(slide, ctx) {
     var pp = plainParas(slide);
     var sz = fitSize(pp.paras, BOX.plainBody, 30, 18, 0);
-    var xml = pp.paras.map(function (p) {
-      return para(p.text, { align: pp.align, sz: sz, font: (p.kind === 'heading' || pp.centered) ? F.heading : F.body, color: 'black', bold: true });
-    }).join('');
-    var box = pp.centered ? { x: 436132, y: BOX.plainBody.y, w: 11319735, h: BOX.plainBody.h } : BOX.plainBody;
-    return textBox(2, '내용', box, xml);
+    var area = pp.centered ? { x: 436132, y: BOX.plainBody.y, w: 11319735, h: BOX.plainBody.h } : BOX.plainBody;
+    var lineH = Math.round(sz * 1.22 * EMU_PER_PT), y = area.y + (pp.centered ? lineH : 0), xml = '';
+    ctx = ctx || {}; ctx.itemIds = [];
+    (slide.items || []).forEach(function (it, k) {
+      var ps = pp.paras.filter(function (p) { return p.item === k; });
+      if (!ps.length) return;
+      var fb = fitBox(ps.map(function (p) { return p.text; }), sz, area.w, 0);
+      var bx = { x: pp.centered ? Math.round(area.x + (area.w - fb.w) / 2) : area.x, y: y, w: fb.w, h: fb.h };
+      var px = ps.map(function (p) {
+        return para(p.text, { align: pp.align, sz: sz, font: (p.kind === 'heading' || pp.centered) ? F.heading : F.body, color: 'black', bold: true });
+      }).join('');
+      var sid = 2 + k;
+      xml += textBox(sid, '광고 ' + (k + 1), bx, px);
+      ctx.itemIds[k] = sid;
+      y += fb.lines * lineH + lineH;   // 다음 광고는 빈 줄 하나 띄우고
+    });
+    return xml;
   }
 
   /** 사진 칸 배치: 1장=전체, 2장=좌우, 3장=좌1+우2, 4장=2x2 */
@@ -247,11 +299,11 @@
           zip.file('ppt/media/' + name, ph.data);
           return picture(10 + k, '사진 ' + (k + 1), addRel(REL + 'image', '../media/' + name), cells[k], cropRect(ph.w, ph.h, cells[k]));
         }).join('');
-        if (!photos.length) shapes = plainShapes(s);
-      } else shapes = plainShapes(s);
+        if (!photos.length) shapes = plainShapes(s, ctx);
+      } else shapes = plainShapes(s, ctx);
 
       var timing = '', durMs = 0;
-      if (s.audio && s.audio.data && s.audio.data.length) {
+      if (!opts.noAudio && s.audio && s.audio.data && s.audio.data.length) {
         mediaN++;
         var aext = s.audio.ext || 'mp3'; exts[aext] = 1;
         var aname = 'media' + mediaN + '.' + aext;
@@ -261,7 +313,17 @@
         var iconRid = addRel(REL + 'image', '../media/speaker.png');
         durMs = Math.max(500, Math.round(s.audio.durationMs || 0));
         shapes += audioPic(50, linkRid, mediaRid, iconRid);
-        timing = timingXml(50, durMs);
+        // 읽는 광고 확대: marks[k] = {start, end} (음성 길이 대비 비율)
+        var emph = [];
+        if (opts.highlight !== false && s.marks && ctx.itemIds) {
+          s.marks.forEach(function (m, k) {
+            var sp = ctx.itemIds[k];
+            if (!m || !sp) return;
+            var t0 = m.start * durMs, t1 = m.end * durMs;
+            if (t1 - t0 >= 1200) emph.push({ spid: sp, t0: t0, t1: t1 });
+          });
+        }
+        timing = timingXml(50, durMs, emph);
       }
       var transition = '';
       if (opts.autoAdvance) {

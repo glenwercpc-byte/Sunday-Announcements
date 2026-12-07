@@ -309,16 +309,18 @@
     return { data: await bgCache[url], ext: 'jpg' };
   }
 
-  async function downloadPptx() {
+  /** mode: 'auto' = 음성 자동 재생·자동 넘김(읽는 광고 확대), 'manual' = 음성 없이 클릭으로 넘기는 일반 PPT */
+  async function downloadPptx(mode) {
+    var manual = mode === 'manual';
     var w = state.week, out = [];
-    var missing = w.slides.filter(function (s) { return s.narration && !s.audio; }).length;
+    var missing = manual ? 0 : w.slides.filter(function (s) { return s.narration && !s.audio; }).length;
     if (missing && !confirm('음성이 없는 슬라이드가 ' + missing + '개 있습니다. 그 슬라이드는 소리 없이 ' + w.settings.holdSec + '초 동안 보입니다. 그래도 PPT를 만들까요?')) return;
     for (var i = 0; i < w.slides.length; i++) {
       var s = w.slides[i];
       status('PPT 만드는 중… 슬라이드 ' + (i + 1) + '/' + w.slides.length, null, i / w.slides.length);
-      var o = { type: s.type, items: s.items, holdMs: w.settings.holdSec * 1000, titleColor: theme().color };
+      var o = { type: s.type, items: s.items, holdMs: w.settings.holdSec * 1000, titleColor: theme().color, marks: s.marks };
       if (s.type !== 'photo') { var bg = await themeBg(s.type); if (bg) o.bg = bg; }
-      if (s.audio && s.audio.fileIds.length) {
+      if (!manual && s.audio && s.audio.fileIds.length) {
         var m = await slideAudio(s);
         try { var mp3 = AudioUtils.wavToMp3(m.wav, 64); o.audio = { data: mp3.data, ext: 'mp3', durationMs: m.durationMs }; }
         catch (e) { console.warn('MP3 변환 실패, WAV로 넣습니다', e); o.audio = { data: m.wav, ext: 'wav', durationMs: m.durationMs }; }
@@ -332,11 +334,16 @@
     }
     status('파일 묶는 중…', null, 0.97);
     var tpl = await (await fetch('assets/template.pptx')).arrayBuffer();
-    var blob = await PptxBuilder.build(tpl, out, { outputType: 'blob', autoAdvance: autoAdvance(), title: '교회의 사역과 나눔 ' + w.date });
+    var blob = await PptxBuilder.build(tpl, out, manual
+      ? { outputType: 'blob', autoAdvance: false, noAudio: true, title: '교회의 사역과 나눔 ' + w.date }
+      : { outputType: 'blob', autoAdvance: autoAdvance(), title: '교회의 사역과 나눔 ' + w.date });
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = '교회의 사역과 나눔_' + w.date + (theme().key === 'sky' ? '' : '_' + theme().name.replace(/^\d+\.\s*/, '').replace(/[^\w가-힣]+/g, '')) + '.pptx';
+    a.href = URL.createObjectURL(blob);
+    a.download = '교회의 사역과 나눔_' + w.date + (theme().key === 'sky' ? '' : '_' + theme().name.replace(/^\d+\.\s*/, '').replace(/[^\w가-힣]+/g, '')) + (manual ? '_수동넘김' : '') + '.pptx';
     document.body.appendChild(a); a.click(); a.remove();
-    status('PPT를 내려받았습니다 (' + (blob.size / 1048576).toFixed(1) + 'MB). PowerPoint에서 슬라이드쇼(F5)를 시작하면 음성이 자동으로 나오고 끝나면 다음 장으로 넘어갑니다.', 'ok', 1);
+    status(manual
+      ? '일반 PPT를 내려받았습니다 (' + (blob.size / 1048576).toFixed(1) + 'MB). 음성 없이 클릭하거나 → 키를 눌러 한 장씩 넘깁니다.'
+      : 'PPT를 내려받았습니다 (' + (blob.size / 1048576).toFixed(1) + 'MB). PowerPoint에서 슬라이드쇼(F5)를 시작하면 음성이 나오고, 읽는 광고가 살짝 커졌다가 돌아오며, 끝나면 다음 장으로 넘어갑니다.', 'ok', 1);
   }
 
   /* ---------------- 미리보기 슬라이드쇼 ---------------- */
@@ -347,11 +354,16 @@
     if (i >= w.slides.length) { closeShow(); return; }
     show.i = i;
     var s = w.slides[i];
-    var host = $('#showSlide'); host.innerHTML = ''; host.appendChild(renderSlide(s));
+    var host = $('#showSlide'), el = renderSlide(s); host.innerHTML = ''; host.appendChild(el);
     $('#showInfo').textContent = (i + 1) + ' / ' + w.slides.length;
     var next = function () { show.timer = setTimeout(function () { showGo(show.i + 1); }, 1200); };
     if (s.audio && s.audio.fileIds.length) {
-      slideAudio(s).then(function (m) { if (show.i !== i) return; show.audio.src = m.url; show.audio.onended = next; show.audio.play(); });
+      slideAudio(s).then(function (m) {
+        if (show.i !== i) return;
+        show.audio.src = m.url; show.audio.onended = next;
+        SlideView.followReading(show.audio, el, s.marks);   // 읽는 광고 확대
+        show.audio.play();
+      });
     } else show.timer = setTimeout(function () { showGo(show.i + 1); }, w.settings.holdSec * 1000);
   }
   function openShow() { $('#show').hidden = false; (document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen().catch(function () { }) : 0); showGo(0); }
@@ -369,14 +381,20 @@
   /* ---------------- 버튼 ---------------- */
   $('#btnScripts').onclick = function () { run(makeScripts); };
   $('#btnAudio').onclick = function () { run(function () { return makeAudio(null, false); }); };
-  $('#btnPptx').onclick = function () { run(downloadPptx); };
+  // ③ PPT 내려받기: 드롭 메뉴 (1 자동 재생 / 2 일반)
+  $('#btnPptx').onclick = function (e) { e.stopPropagation(); $('#pptxMenu').hidden = !$('#pptxMenu').hidden; };
+  document.querySelectorAll('#pptxMenu button').forEach(function (b) {
+    b.onclick = function (e) { e.stopPropagation(); $('#pptxMenu').hidden = true; run(function () { return downloadPptx(b.dataset.mode); }); };
+  });
+  document.addEventListener('click', function () { $('#pptxMenu').hidden = true; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#pptxMenu').hidden = true; });
   $('#btnPlay').onclick = function () { if (state.week && state.week.slides.length) openShow(); };
   $('#btnReload').onclick = function () { run(function () { return loadWeek(true); }); };
   $('#btnAll').onclick = function () {
     run(async function () {
       if (state.week.slides.some(function (s) { return s.missingScript; })) await makeScripts();
       await makeAudio(null, false);
-      await downloadPptx();
+      await downloadPptx('auto');
     });
   };
   $('#dateSel').onchange = function () {
