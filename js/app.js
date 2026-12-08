@@ -700,8 +700,10 @@
     var other = list.filter(function (v) { return v[2] !== 'f' && v[2] !== 'm'; });
     sel.innerHTML = (mine.length ? '<optgroup label="내 목소리">' + mine.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>★ ' + esc(v.name) + '</option>'; }).join('') + '</optgroup>' : '') +
       (other.length ? opts(other) : '') +
-      '<optgroup label="여성 목소리">' + opts(list.filter(function (v) { return v[2] === 'f'; })) + '</optgroup>' +
-      '<optgroup label="남성 목소리">' + opts(list.filter(function (v) { return v[2] === 'm'; })) + '</optgroup>';
+      [['f', '여성 목소리'], ['m', '남성 목소리']].map(function (g) {
+        var arr = list.filter(function (v) { return v[2] === g[0]; });
+        return arr.length ? '<optgroup label="' + g[1] + '">' + opts(arr) + '</optgroup>' : '';   // 목소리가 없는 묶음은 안 보임
+      }).join('');
     $('#voiceQuick').innerHTML = sel.innerHTML; $('#voiceQuick').value = cur;
   }
   async function loadWeek(keepScroll) {

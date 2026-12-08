@@ -13,8 +13,6 @@ window.CCPC_AD_CONFIG = {
   // [Gemini 음성 이름, 설명, 'f' 여성 / 'm' 남성]
   VOICES: [
     ['Sulafat', '따뜻한 여성', 'f'], ['Kore', '또렷한 여성', 'f'], ['Aoede', '산뜻한 여성', 'f'], ['Leda', '젊은 여성', 'f'],
-    ['Vindemiatrix', '부드러운 여성', 'f'],
-    ['Achird', '친근한 남성', 'm'], ['Charon', '차분한 남성', 'm'], ['Iapetus', '맑은 남성', 'm'],
-    ['Sadaltager', '지적인 남성', 'm'], ['Puck', '경쾌한 남성', 'm']
+    ['Vindemiatrix', '부드러운 여성', 'f']
   ]
 };
