@@ -1,7 +1,7 @@
-@font-face { font-family: 'PL Title'; src: local('Paperlogy 7 Bold'), local('Paperlogy-7Bold'); }
-@font-face { font-family: 'PL Light'; src: local('Paperlogy 3 Light'), local('Paperlogy-3Light'); }
-@font-face { font-family: 'PL Banner'; src: local('Paperlogy 8 ExtraBold'), local('Paperlogy-8ExtraBold'); }
-@font-face { font-family: 'PL Body'; src: local('Paperlogy 4 Regular'), local('Paperlogy-4Regular'); }
+@font-face { font-family: 'PL Title'; src: local('Paperlogy 7 Bold'), local('Paperlogy-7Bold'), url(../assets/fonts/Paperlogy-7Bold.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'PL Light'; src: local('Paperlogy 3 Light'), local('Paperlogy-3Light'), url(../assets/fonts/Paperlogy-3Light.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'PL Banner'; src: local('Paperlogy 8 ExtraBold'), local('Paperlogy-8ExtraBold'), url(../assets/fonts/Paperlogy-8ExtraBold.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'PL Body'; src: local('Paperlogy 4 Regular'), local('Paperlogy-4Regular'), url(../assets/fonts/Paperlogy-4Regular.woff2) format('woff2'); font-display: swap; }
 
 :root {
   --brand: #185883; --brand-2: #2f86b8; --ink: #1d2733; --muted: #66707c; --line: #dfe5eb;
