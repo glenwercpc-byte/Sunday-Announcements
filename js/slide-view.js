@@ -17,7 +17,7 @@
     var d = document.createElement('div');
     d.className = 'sl ' + s.type;
     var fo = root.PptxBuilder.fontOf(o.font);
-    if (fo.web) { useFont(fo.key); d.classList.add('font-custom'); d.style.setProperty('--slide-font', fo.web); }
+    if (fo.web) { useFont(fo.key); d.classList.add('font-custom'); if (fo.bodyBold === false) d.classList.add('font-thin'); d.style.setProperty('--slide-font', fo.web); }
     if (s.type !== 'photo' && o.bgUrl) d.style.backgroundImage = 'url(' + o.bgUrl + ')';
     var tc = o.titleColor || '#185883';
     var h = '';
@@ -71,6 +71,12 @@
   var fontLinks = {};
   function useFont(key) {
     var fo = root.PptxBuilder.fontOf(key);
+    if (fo.file) {   // 웹사이트에 올려 둔 글꼴 파일
+      if (fontLinks[fo.file]) return;
+      var st = document.createElement('style');
+      st.textContent = "@font-face { font-family: '" + fo.webFamily + "'; src: local('" + fo.ppt + "'), url(" + fo.file + ") format('woff2'); font-display: swap; }";
+      document.head.appendChild(st); fontLinks[fo.file] = 1; return;
+    }
     if (!fo.gf || fontLinks[fo.gf]) return;
     var l = document.createElement('link');
     l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + fo.gf + '&display=swap';

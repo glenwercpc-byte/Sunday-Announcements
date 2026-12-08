@@ -29,13 +29,15 @@
     { key: 'nanumgothic', name: '3. 나눔고딕', ppt: '나눔고딕', web: "'Nanum Gothic', sans-serif", gf: 'Nanum+Gothic:wght@400;700;800', bold: true, install: true },
     { key: 'nanummyeongjo', name: '4. 나눔명조', ppt: '나눔명조', web: "'Nanum Myeongjo', serif", gf: 'Nanum+Myeongjo:wght@400;700;800', bold: true, install: true },
     { key: 'notosans', name: '5. 본고딕 (Noto Sans KR)', ppt: 'Noto Sans KR', web: "'Noto Sans KR', sans-serif", gf: 'Noto+Sans+KR:wght@300;400;700;800', bold: true, install: true },
-    { key: 'gowunbatang', name: '6. 고운바탕', ppt: 'Gowun Batang', web: "'Gowun Batang', serif", gf: 'Gowun+Batang:wght@400;700', bold: true, install: true }
+    { key: 'gowunbatang', name: '6. 고운바탕', ppt: 'Gowun Batang', web: "'Gowun Batang', serif", gf: 'Gowun+Batang:wght@400;700', bold: true, install: true },
+    // 손글씨체(굵기 하나뿐) — 억지로 굵게 하지 않음. 글꼴 파일은 웹사이트 assets/fonts에 있음
+    { key: 'geurimilgi', name: '7. 학교안심 그림일기', ppt: '학교안심 그림일기 TTF R', web: "'Hakgyoansim Geurimilgi', 'Nanum Pen Script', cursive", file: 'assets/fonts/HakgyoansimGeurimilgi-R.woff2', webFamily: 'Hakgyoansim Geurimilgi', bold: false, bodyBold: false, install: true }
   ];
   function fontOf(key) { return FONTS.filter(function (f) { return f.key === key; })[0] || FONTS[0]; }
   function fontSet(key) {
     var f = fontOf(key), p = f.ppt;
     if (typeof p === 'string') p = { coverTitle: p, coverSub: p, banner: p, heading: p, body: p };
-    return { coverTitle: p.coverTitle, coverSub: p.coverSub, banner: p.banner, heading: p.heading, body: p.body, bold: !!f.bold };
+    return { coverTitle: p.coverTitle, coverSub: p.coverSub, banner: p.banner, heading: p.heading, body: p.body, bold: !!f.bold, bodyBold: f.bodyBold !== false };
   }
   var F = fontSet('paperlogy');   // assemble()에서 opts.font에 따라 바뀜
   // 텍스트 상자 위치 (원본 PPT에서 측정)
@@ -209,7 +211,7 @@
     var paras = [{ text: '' }].concat(lines.map(function (l) { return { text: l }; }));
     var sz = fitSize(paras, BOX.bannerBody, 30, 18, 6);
     var tsz = fitSize([{ text: title }], BOX.bannerTitle, 36, 24, 0);
-    var bodyXml = paras.map(function (p) { return para(p.text, { sz: sz, font: F.body, color: 'black', bold: true, spcBef: 6 }); }).join('');
+    var bodyXml = paras.map(function (p) { return para(p.text, { sz: sz, font: F.body, color: 'black', bold: F.bodyBold, spcBef: 6 }); }).join('');
     var fb = fitBox(paras.map(function (p) { return p.text; }), sz, BOX.bannerBody.w, 6);
     var body = { x: BOX.bannerBody.x, y: BOX.bannerBody.y, w: fb.w, h: Math.min(BOX.bannerBody.h, fb.h) };
     ctx.itemIds = [3];
@@ -243,7 +245,7 @@
       var fb = fitBox(ps.map(function (p) { return p.text; }), sz, area.w, 0);
       var bx = { x: pp.centered ? Math.round(area.x + (area.w - fb.w) / 2) : area.x, y: y, w: fb.w, h: fb.h };
       var px = ps.map(function (p) {
-        return para(p.text, { align: pp.align, sz: sz, font: (p.kind === 'heading' || pp.centered) ? F.heading : F.body, color: 'black', bold: true });
+        return para(p.text, { align: pp.align, sz: sz, font: (p.kind === 'heading' || pp.centered) ? F.heading : F.body, color: 'black', bold: F.bodyBold });
       }).join('');
       var sid = 2 + k;
       xml += textBox(sid, '광고 ' + (k + 1), bx, px);

@@ -85,6 +85,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 80px; }
 .sl.font-custom .t-sub { font-family: var(--slide-font); font-weight: 400; }
 .sl.font-custom .t-body p { font-weight: 700; }
 .sl.font-custom .t-body p.h { font-weight: 800; }
+.sl.font-thin .t-cover, .sl.font-thin .t-banner, .sl.font-thin .t-sub, .sl.font-thin .t-body p, .sl.font-thin .t-body p.h { font-weight: 400; }
 .sl .logo { position: absolute; }
 .sl .ph { position: absolute; background: #111 center/cover no-repeat; }
 .sl .ph-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #ccc; font-size: 3cqw; }
