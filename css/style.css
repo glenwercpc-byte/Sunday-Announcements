@@ -163,9 +163,9 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(520px, 92vw); bo
 @keyframes rowPulse { 0%, 100% { background: #f4f9fd; } 50% { background: #e3f0f9; } }
 
 /* 읽고 있는 광고를 살짝 키움 (재생 화면·미리보기) */
-.sl .grp { transform-origin: left center; transition: transform .45s ease; will-change: transform; }
+.sl .grp { transform-origin: left center; transition: transform .45s ease, color .45s ease; will-change: transform; }
 .sl .t-body.ctr .grp { transform-origin: center center; }
-.sl .grp.reading { transform: scale(1.07); }
+.sl .grp.reading { transform: scale(1.09); color: #0B57D0; }
 
 /* ③ PPT 내려받기 드롭 메뉴 */
 .pptx-wrap { position: relative; }

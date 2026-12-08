@@ -149,7 +149,8 @@
    * 슬라이드가 시작되면 음성을 자동 재생 (PowerPoint "자동 실행" + "쇼 동안 숨기기").
    * emph: [{spid, t0, t1}] — 그 광고를 읽는 동안(t0~t1 ms) 글상자를 살짝 키웠다가 되돌림 (강조: 크게/작게)
    */
-  var ZOOM = 107000, UNZOOM = Math.round(100000 * 100000 / 107000), ZOOM_MS = 400, READ_TAIL_MS = 800;
+  var ZOOM = 109000, UNZOOM = Math.round(100000 * 100000 / 109000), ZOOM_MS = 400, READ_TAIL_MS = 800;
+  var READ_COLOR = '0B57D0', BASE_COLOR = '000000';   // 읽는 동안 파란색 → 다 읽으면 검은색
   function timingXml(spid, durMs, emph) {
     var id = 4, kids = '';
     function nid() { return ++id; }
@@ -159,11 +160,18 @@
       '</p:childTnLst></p:cTn></p:par>';
     var bld = {};
     (emph || []).forEach(function (e) {
-      [[e.t0, ZOOM], [Math.max(e.t0 + ZOOM_MS, e.t1 - ZOOM_MS), UNZOOM]].forEach(function (step) {
+      [[e.t0, ZOOM, READ_COLOR], [Math.max(e.t0 + ZOOM_MS, e.t1 - ZOOM_MS), UNZOOM, BASE_COLOR]].forEach(function (step) {
+        var delay = Math.round(step[0]);
+        // 강조: 크게/작게
         var a = nid(), b = nid();
-        kids += '<p:par><p:cTn id="' + a + '" presetID="6" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="withEffect"><p:stCondLst><p:cond delay="' + Math.round(step[0]) + '"/></p:stCondLst><p:childTnLst>' +
+        kids += '<p:par><p:cTn id="' + a + '" presetID="6" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="withEffect"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst><p:childTnLst>' +
           '<p:animScale><p:cBhvr><p:cTn id="' + b + '" dur="' + ZOOM_MS + '" fill="hold"/><p:tgtEl><p:spTgt spid="' + e.spid + '"/></p:tgtEl></p:cBhvr>' +
           '<p:by x="' + step[1] + '" y="' + step[1] + '"/></p:animScale></p:childTnLst></p:cTn></p:par>';
+        // 강조: 글꼴 색 (파란색 ↔ 검은색), 확대와 동시에
+        var c = nid(), d = nid();
+        kids += '<p:par><p:cTn id="' + c + '" presetID="3" presetClass="emph" presetSubtype="2" fill="hold" grpId="0" nodeType="withEffect"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst><p:childTnLst>' +
+          '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr override="childStyle"><p:cTn id="' + d + '" dur="' + ZOOM_MS + '" fill="hold"/><p:tgtEl><p:spTgt spid="' + e.spid + '"/></p:tgtEl>' +
+          '<p:attrNameLst><p:attrName>style.color</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="' + step[2] + '"/></p:to></p:animClr></p:childTnLst></p:cTn></p:par>';
       });
       bld[e.spid] = 1;
     });
