@@ -82,7 +82,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 80px; }
 .sl .t-body.banner p { margin-top: .5cqw; }
 /* 글꼴 선택 (원래 글꼴이 아닐 때) */
 .sl.font-custom .t-cover, .sl.font-custom .t-banner, .sl.font-custom .t-body p, .sl.font-custom .t-body p.h { font-family: var(--slide-font); font-weight: 800; }
-.sl.font-custom .t-sub { font-family: var(--slide-font); font-weight: 400; }
+.sl.font-custom .t-sub { font-family: var(--slide-font-sub, var(--slide-font)); font-weight: 400; }
 .sl.font-custom .t-body p { font-weight: 700; }
 .sl.font-custom .t-body p.h { font-weight: 800; }
 .sl.font-thin .t-cover, .sl.font-thin .t-banner, .sl.font-thin .t-sub, .sl.font-thin .t-body p, .sl.font-thin .t-body p.h { font-weight: 400; }

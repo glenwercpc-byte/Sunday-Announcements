@@ -31,7 +31,13 @@
     { key: 'notosans', name: '5. 본고딕 (Noto Sans KR)', ppt: 'Noto Sans KR', web: "'Noto Sans KR', sans-serif", gf: 'Noto+Sans+KR:wght@300;400;700;800', bold: true, install: true },
     { key: 'gowunbatang', name: '6. 고운바탕', ppt: 'Gowun Batang', web: "'Gowun Batang', serif", gf: 'Gowun+Batang:wght@400;700', bold: true, install: true },
     // 손글씨체(굵기 하나뿐) — 억지로 굵게 하지 않음. 글꼴 파일은 웹사이트 assets/fonts에 있음
-    { key: 'geurimilgi', name: '7. 학교안심 그림일기', ppt: '학교안심 그림일기 TTF R', web: "'Hakgyoansim Geurimilgi', 'Nanum Pen Script', cursive", file: 'assets/fonts/HakgyoansimGeurimilgi-R.woff2', webFamily: 'Hakgyoansim Geurimilgi', bold: false, bodyBold: false, install: true }
+    { key: 'geurimilgi', name: '7. 학교안심 그림일기', ppt: '학교안심 그림일기 TTF R', web: "'Hakgyoansim Geurimilgi', 'Nanum Pen Script', cursive",
+      files: [{ family: 'Hakgyoansim Geurimilgi', local: '학교안심 그림일기 TTF R', file: 'assets/fonts/HakgyoansimGeurimilgi-R.woff2' }], bold: false, bodyBold: false, install: true },
+    // 케듀체: 굵은(B)·보통(R)이 서로 다른 글꼴 이름 → 제목·본문은 B, 표지 부제목은 R
+    { key: 'kedu', name: '8. 케리스 케듀체', ppt: { coverTitle: '케리스 케듀체 B', coverSub: '케리스 케듀체 R', banner: '케리스 케듀체 B', heading: '케리스 케듀체 B', body: '케리스 케듀체 B' },
+      web: "'KERIS KEDU B', 'Noto Sans KR', sans-serif", webSub: "'KERIS KEDU R', 'Noto Sans KR', sans-serif",
+      files: [{ family: 'KERIS KEDU B', local: '케리스 케듀체 B', file: 'assets/fonts/KERISKEDU-B.woff2' }, { family: 'KERIS KEDU R', local: '케리스 케듀체 R', file: 'assets/fonts/KERISKEDU-R.woff2' }],
+      bold: false, bodyBold: false, install: true }
   ];
   function fontOf(key) { return FONTS.filter(function (f) { return f.key === key; })[0] || FONTS[0]; }
   function fontSet(key) {
