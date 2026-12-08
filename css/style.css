@@ -110,6 +110,8 @@ dialog { border: 0; border-radius: 14px; padding: 0; width: min(520px, 92vw); bo
 .voice-now span { font-size: 15px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 150px; }
 .bar-actions { display: flex; align-items: center; gap: 8px; flex: 1 0 auto; }
 .bar .field select { max-width: 185px; }
+#voiceQuick { min-width: 0; width: 160px; }
+@media (max-width: 640px) { #voiceQuick { width: 100%; } }
 .voice-now span { min-width: 120px; }
 .bar-actions button { font-size: 15px; padding: 7px 12px; white-space: nowrap; }
 /* 휴대폰: 1줄 주일·배경 / 2줄 글꼴·목소리 / 3줄 들어보기·발송 이메일·새로고침 */

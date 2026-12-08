@@ -74,7 +74,7 @@
     el.innerHTML = esc(msg) + (pct != null ? '<div class="bar-wrap"><div class="bar-fill" style="width:' + Math.round(pct * 100) + '%"></div></div>' : '');
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #btnMail, #themeSel, #fontSel').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { state.busy = b; document.querySelectorAll('.step, #btnAll, #dateSel, #btnVoice, #btnMail, #themeSel, #fontSel, #voiceQuick').forEach(function (x) { x.disabled = b; }); }
   async function run(fn) {
     if (state.busy) return;
     setBusy(true);
@@ -442,19 +442,24 @@
     if (c) return '★ ' + c.name + ' (내 목소리)';
     var f = (CFG.VOICES || []).filter(function (x) { return x[0] === v; })[0]; return v + (f ? ' · ' + f[1] : '');
   }
-  function closeVoice() { sampleAudio.pause(); if (recorder) recorder.stop(); $('#dlgVoice').close(); }
-  $('#btnVoice').onclick = function () {
+  function resetQuick() { if (state.week) $('#voiceQuick').value = state.week.settings.voice; }
+  function closeVoice() { sampleAudio.pause(); if (recorder) recorder.stop(); $('#dlgVoice').close(); resetQuick(); }
+  function openVoice(pick) {
     if (!state.week) return;
     var cur = state.week.settings.voice;
     $('#vCurrent').textContent = voiceLabel(cur);
-    $('#voiceSel').value = cur;
+    $('#voiceSel').value = pick || cur;
     $('#vMsg').textContent = '고른 목소리로 "안녕하세요, 교회의 사역과 나눔입니다."를 들려 드립니다.';
     $('#vNew').hidden = true; $('#consentText').textContent = state.week.settings.consent || '';
     updateVoiceTools();
     $('#dlgVoice').showModal();
-  };
+  }
+  $('#btnVoice').onclick = function () { openVoice(); };
+  // 위쪽 목소리 드롭 메뉴: 고르면 바로 바뀌지 않고, 그 목소리가 선택된 들어보기 · 변경 창이 열림
+  $('#voiceQuick').addEventListener('change', function () { openVoice($('#voiceQuick').value); });
   $('#vCancel').onclick = closeVoice;
   $('#dlgVoice').addEventListener('cancel', function () { sampleAudio.pause(); });
+  $('#dlgVoice').addEventListener('close', resetQuick);
   $('#vPlay').onclick = async function () {
     var v = $('#voiceSel').value, btn = $('#vPlay');
     btn.disabled = true;
@@ -697,7 +702,7 @@
       (other.length ? opts(other) : '') +
       '<optgroup label="여성 목소리">' + opts(list.filter(function (v) { return v[2] === 'f'; })) + '</optgroup>' +
       '<optgroup label="남성 목소리">' + opts(list.filter(function (v) { return v[2] === 'm'; })) + '</optgroup>';
-    $('#voiceNow').textContent = voiceLabel(cur);
+    $('#voiceQuick').innerHTML = sel.innerHTML; $('#voiceQuick').value = cur;
   }
   async function loadWeek(keepScroll) {
     var y = window.scrollY;
