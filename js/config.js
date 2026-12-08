@@ -6,7 +6,9 @@ window.CCPC_AD_CONFIG = {
   THEMES: [
     { key: 'sky', name: '1. 하늘·첨탑 (기본)', color: '185883' },
     { key: 'grace', name: '2. 은혜의 빛', color: '1f3352' },
-    { key: 'navy', name: '3. 모던 네이비', color: '14365d' }
+    { key: 'navy', name: '3. 모던 네이비', color: '14365d' },
+    { key: 'sunset', name: '4. 저녁 노을', color: '4a2f5e' },
+    { key: 'watercolor', name: '5. 수채화 하늘', color: '2b3f7a' }
   ],
   VOICES: [
     ['Sulafat', '따뜻한 여성'], ['Kore', '또렷한 여성'], ['Aoede', '산뜻한 여성'], ['Leda', '젊은 여성'],

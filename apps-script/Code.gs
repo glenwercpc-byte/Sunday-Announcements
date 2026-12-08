@@ -38,14 +38,14 @@ var DEFAULT_SETTINGS = [
   ['교인명부 주소', '', '발송 이메일에서 이름으로 이메일을 찾을 교인 명부 관리 앱(Apps Script) 주소'],
   ['고정 원고 제목', '점심봉사', '제목에 이 말이 들어간 광고는 AI 원고 대신 아래 고정 원고를 읽습니다 (띄어쓰기 무시)'],
   ['고정 원고', '점심봉사 안내는 주보를 참고해 주시기 바랍니다.', '위 광고에서 항상 읽는 문장'],
-  ['배경', 'sky', 'PPT 배경: sky(하늘·첨탑) / grace(은혜의 빛) / navy(모던 네이비). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
+  ['배경', 'sky', 'PPT 배경: sky(하늘·첨탑) / grace(은혜의 빛) / navy(모던 네이비) / sunset(저녁 노을) / watercolor(수채화 하늘). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
   ['글꼴', 'paperlogy', 'PPT 글꼴: paperlogy(원래) / malgun(맑은 고딕) / nanumgothic(나눔고딕) / nanummyeongjo(나눔명조) / notosans(본고딕) / gowunbatang(고운바탕) / geurimilgi(학교안심 그림일기) / kedu(케리스 케듀체). 웹 화면에서 바꾸면 여기도 바뀝니다.'],
   ['자동 준비 요일', '토', '자동으로 음성 PPT를 만드는 요일 (일 월 화 수 목 금 토)'],
   ['자동 준비 시각', '15', '자동으로 만드는 시각 (0~23시, 15 = 오후 3시). 바꾼 뒤 메뉴에서 "자동 준비 켜기"를 다시 누르세요.'],
   ['음성 폴더 ID', '', '자동 생성됨'],
   ['PPT 폴더 ID', '', '자동 생성됨 (완성된 음성 PPT가 저장되는 Drive 폴더)'],
 ];
-var THEME_COLORS = { sky: '185883', grace: '1f3352', navy: '14365d' };
+var THEME_COLORS = { sky: '185883', grace: '1f3352', navy: '14365d', sunset: '4a2f5e', watercolor: '2b3f7a' };
 var PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 /* ============================ 메뉴 / 설정 ============================ */
