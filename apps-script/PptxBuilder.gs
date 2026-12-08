@@ -34,12 +34,7 @@
     { key: 'gowunbatang', name: '6. 고운바탕', ppt: 'Gowun Batang', web: "'Gowun Batang', serif", gf: 'Gowun+Batang:wght@400;700', bold: true, install: true },
     // 손글씨체(굵기 하나뿐) — 억지로 굵게 하지 않음. 글꼴 파일은 웹사이트 assets/fonts에 있음
     { key: 'geurimilgi', name: '7. 학교안심 그림일기', ppt: '학교안심 그림일기 TTF R', web: "'Hakgyoansim Geurimilgi', 'Nanum Pen Script', cursive",
-      files: [{ family: 'Hakgyoansim Geurimilgi', local: '학교안심 그림일기 TTF R', file: 'assets/fonts/HakgyoansimGeurimilgi-R.woff2' }], bold: false, bodyBold: false, install: true },
-    // 케듀체: 굵은(B)·보통(R)이 서로 다른 글꼴 이름 → 제목·본문은 B, 표지 부제목은 R
-    { key: 'kedu', name: '8. 케리스 케듀체', ppt: { coverTitle: '케리스 케듀체 B', coverSub: '케리스 케듀체 R', banner: '케리스 케듀체 B', heading: '케리스 케듀체 B', body: '케리스 케듀체 B' },
-      web: "'KERIS KEDU B', 'Noto Sans KR', sans-serif", webSub: "'KERIS KEDU R', 'Noto Sans KR', sans-serif",
-      files: [{ family: 'KERIS KEDU B', local: '케리스 케듀체 B', file: 'assets/fonts/KERISKEDU-B.woff2' }, { family: 'KERIS KEDU R', local: '케리스 케듀체 R', file: 'assets/fonts/KERISKEDU-R.woff2' }],
-      bold: false, bodyBold: false, install: true }
+      files: [{ family: 'Hakgyoansim Geurimilgi', local: '학교안심 그림일기 TTF R', file: 'assets/fonts/HakgyoansimGeurimilgi-R.woff2' }], bold: false, bodyBold: false, install: true }
   ];
   function fontOf(key) { return FONTS.filter(function (f) { return f.key === key; })[0] || FONTS[0]; }
   function fontSet(key) {
@@ -157,7 +152,7 @@
    * 슬라이드가 시작되면 음성을 자동 재생 (PowerPoint "자동 실행" + "쇼 동안 숨기기").
    * emph: [{spid, t0, t1}] — 그 광고를 읽는 동안(t0~t1 ms) 글상자를 살짝 키웠다가 되돌림 (강조: 크게/작게)
    */
-  var ZOOM = 109000, UNZOOM = Math.round(100000 * 100000 / 109000), ZOOM_MS = 400, READ_TAIL_MS = 800;
+  var ZOOM = 108000, UNZOOM = Math.round(100000 * 100000 / 108000), ZOOM_MS = 400, READ_TAIL_MS = 800;
   var READ_COLOR = '0B57D0', BASE_COLOR = '000000';   // 읽는 동안 파란색 → 다 읽으면 검은색
   function timingXml(spid, durMs, emph) {
     var id = 4, kids = '';
