@@ -691,8 +691,12 @@
     var sel = $('#voiceSel'), list = (CFG.VOICES || []).slice(), mine = customVoices();
     var known = mine.some(function (v) { return v.id === cur; }) || list.some(function (v) { return v[0] === cur; });
     if (cur && !known) list.unshift([cur, '설정값']);
-    sel.innerHTML = (mine.length ? '<optgroup label="내 목소리">' + mine.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>★ ' + esc(v.name) + '</option>'; }).join('') + '</optgroup><optgroup label="기본 목소리">' : '') +
-      list.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join('') + (mine.length ? '</optgroup>' : '');
+    function opts(arr) { return arr.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + v[0] + ' · ' + v[1] + '</option>'; }).join(''); }
+    var other = list.filter(function (v) { return v[2] !== 'f' && v[2] !== 'm'; });
+    sel.innerHTML = (mine.length ? '<optgroup label="내 목소리">' + mine.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === cur ? ' selected' : '') + '>★ ' + esc(v.name) + '</option>'; }).join('') + '</optgroup>' : '') +
+      (other.length ? opts(other) : '') +
+      '<optgroup label="여성 목소리">' + opts(list.filter(function (v) { return v[2] === 'f'; })) + '</optgroup>' +
+      '<optgroup label="남성 목소리">' + opts(list.filter(function (v) { return v[2] === 'm'; })) + '</optgroup>';
     $('#voiceNow').textContent = voiceLabel(cur);
   }
   async function loadWeek(keepScroll) {

@@ -10,9 +10,13 @@ window.CCPC_AD_CONFIG = {
     { key: 'sunset', name: '4. 저녁 노을', color: '4a2f5e' },
     { key: 'watercolor', name: '5. 수채화 하늘', color: '2b3f7a' }
   ],
+  // [Gemini 음성 이름, 설명, 'f' 여성 / 'm' 남성]
   VOICES: [
-    ['Sulafat', '따뜻한 여성'], ['Kore', '또렷한 여성'], ['Aoede', '산뜻한 여성'], ['Leda', '젊은 여성'],
-    ['Vindemiatrix', '부드러운 여성'], ['Achird', '친근한 남성'], ['Charon', '차분한 남성'],
-    ['Iapetus', '맑은 남성'], ['Sadaltager', '지적인 남성'], ['Gacrux', '중후한 목소리'], ['Puck', '경쾌한 남성']
+    ['Sulafat', '따뜻한 여성', 'f'], ['Kore', '또렷한 여성', 'f'], ['Aoede', '산뜻한 여성', 'f'], ['Leda', '젊은 여성', 'f'],
+    ['Vindemiatrix', '부드러운 여성', 'f'], ['Achernar', '포근한 여성', 'f'], ['Despina', '매끄러운 여성', 'f'],
+    ['Callirrhoe', '편안한 여성', 'f'], ['Erinome', '맑은 여성', 'f'], ['Zephyr', '밝은 여성', 'f'], ['Autonoe', '환한 여성', 'f'],
+    ['Laomedeia', '명랑한 여성', 'f'], ['Pulcherrima', '힘 있는 여성', 'f'], ['Gacrux', '성숙한 여성', 'f'],
+    ['Achird', '친근한 남성', 'm'], ['Charon', '차분한 남성', 'm'], ['Iapetus', '맑은 남성', 'm'],
+    ['Sadaltager', '지적인 남성', 'm'], ['Puck', '경쾌한 남성', 'm']
   ]
 };
